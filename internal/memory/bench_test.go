@@ -52,6 +52,54 @@ func BenchmarkRecall(b *testing.B) {
 	}
 }
 
+// BenchmarkRecallVector measures Recall's semantic leg: a scan over every
+// cached embedding, unlike BenchmarkRecall, which has no embedder and scores by
+// text. dim=768 and the n points bracket the live bank (T184: 33 873 memories
+// on 2026-11-28): the live size, x2 and x4.
+func BenchmarkRecallVector(b *testing.B) {
+	const dim = 768
+	randomVec := func() []float32 {
+		v := make([]float32, dim)
+		for i := range v {
+			v[i] = rand.Float32()*2 - 1
+		}
+		return v
+	}
+	for _, n := range []int{10000, 34000, 68000, 136000} {
+		b.Run(fmt.Sprintf("n=%d/dim=%d", n, dim), func(b *testing.B) {
+			fake := &fakeEmbedder{vec: randomVec(), modelID: "bench:768"}
+			store, err := NewStore(filepath.Join(b.TempDir(), "bench-mem.db"), fake, zap.NewNop())
+			if err != nil {
+				b.Fatalf("NewStore: %v", err)
+			}
+			b.Cleanup(func() { _ = store.Close() })
+			types := []Type{TypeSemantic, TypeEpisodic, TypeProcedural, TypeWorking}
+			for i := range n {
+				mem := &Memory{
+					Content:        fmt.Sprintf("Memory %d about deployment and infrastructure", i),
+					Type:           types[i%len(types)],
+					Importance:     0.3 + rand.Float64()*0.7,
+					Embedding:      randomVec(),
+					EmbeddingModel: fake.modelID,
+				}
+				if err := store.Store(context.Background(), mem); err != nil {
+					b.Fatalf("Store: %v", err)
+				}
+			}
+			// The first Recall loads the cache; keep it out of the per-query number.
+			if _, err := store.Recall(context.Background(), "deployment", Filters{}, 10); err != nil {
+				b.Fatal(err)
+			}
+			b.ResetTimer()
+			for range b.N {
+				if _, err := store.Recall(context.Background(), "deployment", Filters{}, 10); err != nil {
+					b.Fatal(err)
+				}
+			}
+		})
+	}
+}
+
 func BenchmarkRecallWithContext(b *testing.B) {
 	store := benchStore(b, 5000)
 	b.ResetTimer()
