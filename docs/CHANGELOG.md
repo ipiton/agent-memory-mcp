@@ -17,6 +17,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `make eval-recall` now recalls 50 results per query and also reports Hit@10, Hit@20 and Hit@50, plus where the expected record ranked for each Hit@5 miss: 6–10, 11–20, 21–50, or not in the top 50. Hit@5 and MRR are still scored on the first five results and do not change.
 
+### Fixed
+
+- The retrieval eval gives the same numbers in every checkout of one revision. It used to read the corpus files' modification times into the recency boost, so a long-lived clone scored MRR 0.9091 and a fresh worktree 0.8788. The harness now indexes a copy whose files all share one fixed time; the committed baseline is refreshed to MRR 0.8788, Hit@5 unchanged at 0.9394. Server ranking is unchanged.
+
 ## [0.19.1] - 2026-11-24
 
 ### Fixed

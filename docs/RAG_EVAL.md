@@ -98,6 +98,10 @@ go test -tags=eval ./internal/rag/eval/ -args -update-baseline
 make eval-update
 ```
 
+The harness indexes a copy of the corpus with every file's modification time
+set to one fixed value, so the recency boost is equal for all documents and the
+metrics do not depend on when the checkout was made.
+
 Commit the refreshed `testdata/baseline.json` alongside the change that
 caused the new metrics. The PR description should explain why the delta
 is expected.

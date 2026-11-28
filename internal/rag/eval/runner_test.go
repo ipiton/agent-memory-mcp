@@ -5,10 +5,13 @@ package eval_test
 import (
 	"context"
 	"flag"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ipiton/agent-memory-mcp/internal/rag/eval"
 	"github.com/ipiton/agent-memory-mcp/internal/reranker"
@@ -83,6 +86,52 @@ func TestRetrievalEval(t *testing.T) {
 	if metrics.MRR+regressionTolerance < baseline.MRR {
 		t.Errorf("MRR regression: got %.4f, baseline %.4f, tolerance %.2f",
 			metrics.MRR, baseline.MRR, regressionTolerance)
+	}
+}
+
+// TestRetrievalEvalIgnoresCheckout is the T193 regression: the same corpus
+// under two roots, one with fresh mtimes and one with the old, uneven mtimes a
+// long-lived clone has, must rank identically. Before the harness pinned
+// mtimes, the second copy scored MRR 0.9091 against the first copy's 0.8788.
+func TestRetrievalEvalIgnoresCheckout(t *testing.T) {
+	old := time.Date(2026, 4, 27, 21, 51, 40, 0, time.UTC)
+	copies := map[string]func(rel string) time.Time{
+		filepath.Join(t.TempDir(), "fresh", "corpus"): func(string) time.Time { return time.Now() },
+		filepath.Join(t.TempDir(), "a", "long", "lived", "clone", "corpus"): func(rel string) time.Time {
+			if strings.HasPrefix(rel, "registers") {
+				return old.AddDate(0, 6, 0)
+			}
+			return old
+		},
+	}
+	var rankings []map[string][]string
+	for dir, mtime := range copies {
+		if err := os.CopyFS(dir, os.DirFS(filepath.Join("testdata", "corpus"))); err != nil {
+			t.Fatal(err)
+		}
+		if err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			rel, _ := filepath.Rel(dir, path)
+			return os.Chtimes(path, mtime(rel), mtime(rel))
+		}); err != nil {
+			t.Fatal(err)
+		}
+		results, _, err := eval.NewHarness(t, eval.HarnessConfig{CorpusDir: dir, QAPath: filepath.Join("testdata", "qa.json"), K: 5}).RunAll(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		ranking := make(map[string][]string, len(results))
+		for _, r := range results {
+			ranking[r.Query.ID] = r.TopK
+		}
+		rankings = append(rankings, ranking)
+	}
+	for id, top := range rankings[0] {
+		if !slices.Equal(top, rankings[1][id]) {
+			t.Errorf("query %s ranks differently across checkouts: %v vs %v", id, top, rankings[1][id])
+		}
 	}
 }
 
