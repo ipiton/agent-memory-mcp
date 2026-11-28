@@ -1,0 +1,43 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!--
+  launchd agent for memory-watchdog.sh (T154). Replace the placeholders:
+    __INSTALL_DIR__  directory holding memory-watchdog.sh and memory-watchdog.conf
+    __HOME__         your home directory (launchd does not expand ~)
+  StartInterval must match MEMORY_WATCHDOG_INTERVAL: the "watchdog did not run"
+  check counts 3 of these intervals.
+-->
+<plist version="1.0">
+<dict>
+    <key>Label</key>
+    <string>com.agent-memory-mcp.watchdog</string>
+
+    <key>ProgramArguments</key>
+    <array>
+        <string>__INSTALL_DIR__/memory-watchdog.sh</string>
+        <string>__INSTALL_DIR__/memory-watchdog.conf</string>
+    </array>
+
+    <key>EnvironmentVariables</key>
+    <dict>
+        <key>MEMORY_WATCHDOG_INTERVAL</key>
+        <string>300</string>
+    </dict>
+
+    <key>StartInterval</key>
+    <integer>300</integer>
+
+    <key>RunAtLoad</key>
+    <true/>
+
+    <key>ProcessType</key>
+    <string>Background</string>
+
+    <!-- The script logs to its own file; this catches a crash of the script itself. -->
+    <key>StandardOutPath</key>
+    <string>__HOME__/Library/Logs/agent-memory-mcp-watchdog.log</string>
+
+    <key>StandardErrorPath</key>
+    <string>__HOME__/Library/Logs/agent-memory-mcp-watchdog.log</string>
+</dict>
+</plist>
