@@ -61,11 +61,23 @@ func BenchmarkCosineSimilarity(b *testing.B) {
 	}
 }
 
+// BenchmarkSearch measures the brute-force vector scan. The dim=768 points
+// bracket the live Sema index (T184: 119 091 chunks x 768 on 2026-11-28): the
+// live size, x2 and x4. Large points take minutes to build; select them with
+// -bench, e.g. -bench 'BenchmarkSearch/n=120000' -benchtime 20x.
 func BenchmarkSearch(b *testing.B) {
-	for _, n := range []int{1000, 10000} {
-		b.Run(fmt.Sprintf("n=%d", n), func(b *testing.B) {
-			store := benchStoreWithChunks(b, n, 128)
-			query := randomEmbedding(128)
+	for _, c := range []struct{ n, dim int }{
+		{1000, 128}, {10000, 128},
+		{10000, 768}, {60000, 768}, {120000, 768}, {240000, 768}, {480000, 768},
+	} {
+		b.Run(fmt.Sprintf("n=%d/dim=%d", c.n, c.dim), func(b *testing.B) {
+			store := benchStoreWithChunks(b, c.n, c.dim)
+			query := randomEmbedding(c.dim)
+			// The first Search loads every vector from SQLite; keep that
+			// one-off cost out of the per-query number.
+			if _, _, err := store.Search(query, 10); err != nil {
+				b.Fatal(err)
+			}
 			b.ResetTimer()
 			for range b.N {
 				if _, _, err := store.Search(query, 10); err != nil {
