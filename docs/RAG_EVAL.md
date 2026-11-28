@@ -107,10 +107,12 @@ is expected.
 Edit `internal/rag/eval/testdata/qa.json`. Each entry has:
 
 - `id`: stable, unique identifier (`simple-7`, `multi-3`, ...).
-- `type`: one of `simple`, `set`, `multi-hop`, `conditional`, `table`.
+- `type`: one of `simple`, `set`, `multi-hop`, `conditional`, `table`,
+  or, for negative queries, `decoy` and `off-domain`.
 - `question`: natural-language query sent to the engine.
 - `expected_doc_ids`: list of corpus-relative paths. At least one must
-  appear in the top-5 results for the query to count as a hit.
+  appear in the top-5 results for the query to count as a hit. An empty
+  list marks a negative query (see below).
 - `source_type` (optional): for conditional queries, restricts the
   engine to that source type filter.
 
@@ -135,6 +137,36 @@ a chunk cut from the middle of a table still carries it.
 The other 25 questions score the same in both runs. The two remaining misses
 (`table-1`, `table-2`) do not reach the top five at all with the fixture
 encoder.
+
+### Negative queries
+
+A query with an empty `expected_doc_ids` has no answer in the corpus. There
+are two groups: `decoy` questions sound like this corpus but ask about
+something it does not cover (a GraphQL ADR, a supplier that is not in the
+register), and `off-domain` questions are about something else entirely.
+Search returns its nearest misses for both, framed the same way as a hit, so
+these queries measure how far a miss can be told apart from a hit by score.
+
+Negative queries are left out of `total_queries`, Hit@5, MRR and `per_type`,
+so adding them does not move the regression gate. They are reported in the
+`negatives` block of the metrics (and of each `make eval-compare` arm):
+
+- `silent_rate`: share of negative queries for which search returned nothing.
+- `above_noise_floor_rate`: share whose best match has a raw cosine at or
+  above the engine's only cut, the `0.1` noise floor (`eval.NoiseFloor`).
+- `top_semantic` / `positive_top_semantic`: min, median and max of the best
+  raw cosine among the returned results, for negative and positive queries.
+- `sweep`: for each threshold from 0.1 to 0.9, the share of negative queries
+  a threshold on that best cosine would silence, and the share of positive
+  queries that are hits today and would be silenced too.
+
+This is a measurement only: the server has no similarity threshold, and the
+gate does not check the `negatives` block. The best cosine is taken over the
+returned top five; in the hybrid arm a candidate with a higher cosine but a
+lower fused score is not seen. With the fixture encoder the cosine is a hash
+of shared tokens, so the sweep says nothing about where a threshold should
+sit for a real model. Run the same QA set with a real encoder before deciding
+on one.
 
 ## Interpreting failure
 

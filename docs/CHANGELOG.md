@@ -11,6 +11,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `make test` and CI fail when a registered MCP tool has no catalog row in [MCP_TOOLS.md](MCP_TOOLS.md), or when the catalog lists a tool the server does not register. The failure names the tools. The catalog now covers `resolve_review_queue` and `recount_references`.
 - The evaluation harness can compare three rerank arms on one index: hybrid, rerank replacing the hybrid order, and RRF of the two. Run `make eval-rerank`; MRR deltas carry a 95% bootstrap interval. Server ranking and rerank settings are unchanged.
+- The retrieval eval QA set has negative queries, which the corpus cannot answer: six `decoy` and five `off-domain` questions, marked by an empty `expected_doc_ids`. They are left out of Hit@5 and MRR, so the regression gate is unchanged. The metrics report a `negatives` block: the share of such queries that search answers with nothing, the share above the `0.1` noise floor, the spread of the best raw cosine for negative and positive queries, and what thresholds from 0.1 to 0.9 would silence. The server has no similarity threshold; this only measures. See [negative queries](RAG_EVAL.md#negative-queries).
 
 ### Changed
 
