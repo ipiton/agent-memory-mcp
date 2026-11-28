@@ -10,6 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 
 - `make test` and CI fail when a registered MCP tool has no catalog row in [MCP_TOOLS.md](MCP_TOOLS.md), or when the catalog lists a tool the server does not register. The failure names the tools. The catalog now covers `resolve_review_queue` and `recount_references`.
+- The evaluation harness can compare three rerank arms on one index: hybrid, rerank replacing the hybrid order, and RRF of the two. Run `make eval-rerank`; MRR deltas carry a 95% bootstrap interval. Server ranking and rerank settings are unchanged.
 
 ### Changed
 
