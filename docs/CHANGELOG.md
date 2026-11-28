@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- macOS watchdog for the local launchd services the memory banks depend on: `deploy/macos/memory-watchdog.sh` with a launchd agent template and a service list. Every 5 minutes it notifies about a service that is not loaded, a restart loop, a health URL failing 3 passes in a row, a down embedder (one alert for all banks), a failed periodic job, and the watchdog itself not running. See [Watchdog for local daemons](INSTALLATION.md#watchdog-for-local-daemons-optional); logic is covered by `make memory-watchdog-smoke`.
+
 ## [0.19.1] - 2026-11-24
 
 ### Fixed
