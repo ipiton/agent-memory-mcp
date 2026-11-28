@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `steward_run` finishes the contradiction scan faster: the cheap contradiction signals are checked before the embedding similarity, so pairs without a signal no longer cost a cosine. Findings, their order and the per-group limit are unchanged.
+
 ## [0.19.1] - 2026-11-24
 
 ### Fixed
