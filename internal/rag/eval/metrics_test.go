@@ -188,3 +188,40 @@ func TestAggregateMetrics_Empty(t *testing.T) {
 		t.Fatalf("PerType size = %d, want 0", len(m.PerType))
 	}
 }
+
+func TestFuseRRF(t *testing.T) {
+	// b is second then first, so it overtakes a (first then last).
+	got := FuseRRF([]string{"a", "b", "c"}, []string{"b", "c", "a"}, 60)
+	want := []string{"b", "a", "c"}
+	if len(got) != len(want) {
+		t.Fatalf("FuseRRF = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("FuseRRF = %v, want %v", got, want)
+		}
+	}
+	// A reversed second list ties the outer pair; ties keep the first list's order.
+	tied := FuseRRF([]string{"x", "y"}, []string{"y", "x"}, 60)
+	if tied[0] != "x" || tied[1] != "y" {
+		t.Fatalf("FuseRRF tie = %v, want [x y]", tied)
+	}
+}
+
+func TestPairedBootstrap(t *testing.T) {
+	ref := []float64{1, 0.5, 0, 1}
+	if d := PairedBootstrap(ref, ref, 500, 1); d != (MetricDelta{}) {
+		t.Fatalf("identical arms delta = %+v, want zero", d)
+	}
+	arm := []float64{1, 1, 0.5, 1}
+	d := PairedBootstrap(ref, arm, 500, 1)
+	if !floatEquals(d.Mean, 0.25, 1e-9) || d.Low < 0 || d.High > 0.5 || d.Low > d.Mean || d.High < d.Mean {
+		t.Fatalf("delta = %+v", d)
+	}
+	if again := PairedBootstrap(ref, arm, 500, 1); again != d {
+		t.Fatalf("same seed gave %+v then %+v", d, again)
+	}
+	if d := PairedBootstrap(ref, arm[:2], 500, 1); d != (MetricDelta{}) {
+		t.Fatalf("mismatched lengths delta = %+v, want zero", d)
+	}
+}

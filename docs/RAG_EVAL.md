@@ -59,6 +59,34 @@ The stock encoder hashes ASCII tokens into 64 dimensions. It tests pipeline and
 ranking mechanics, not multilingual embedding quality. Use a real encoder for
 model-quality conclusions, and keep private corpora and question sets out of git.
 
+## Comparing rerank arms
+
+```sh
+make eval-rerank
+```
+
+The server's reranker replaces the hybrid order of the results it is given.
+`h.CompareRerank(ctx, reranker)` measures that next to two other arms on one
+index and QA set: `hybrid` (no reranker), `rerank` (the engine's own rerank
+path, as the server runs it) and `rrf` (the hybrid and rerank chunk orders
+merged by reciprocal rank fusion with `k=60`, done in the harness). Each line
+records `K`, `rerank_top_n` (candidates the reranker sees: the default 40
+capped by the `K` search results) and `rrf_k`. MRR deltas against `hybrid` are
+paired per query with a 95% bootstrap interval (2000 resamples, fixed seed).
+The reranker only reorders the top `K`, so Hit@K is the same in all three arms
+and only MRR moves.
+
+The make target runs the oracle and reversing mocks. Both are rigged (the
+oracle reads the expected answers), so their numbers check the mechanics, not
+which mode to choose. A mode decision needs a real reranker passed to
+`CompareRerank` and labels the reranker did not produce. Server behaviour is
+unchanged: there is no RRF rerank mode outside the harness.
+
+| Reranker (fixture, N=33, K=5) | hybrid MRR | rerank MRR (Δ, 95% CI) | rrf MRR (Δ, 95% CI) |
+|---|---|---|---|
+| oracle | 0.879 | 0.939 (+0.061, [+0.015, +0.121]) | 0.894 (+0.015, [0.000, +0.045]) |
+| reversing | 0.879 | 0.636 (−0.243, [−0.348, −0.144]) | 0.859 (−0.020, [−0.040, −0.005]) |
+
 ## Updating the baseline
 
 After an intentional change to ranking weights, retrieval logic, or the

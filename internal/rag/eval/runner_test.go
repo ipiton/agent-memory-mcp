@@ -198,3 +198,50 @@ func TestRetrievalEval_WithRerankMock(t *testing.T) {
 		t.Errorf("reversing reranker should strictly degrade MRR: reversing=%.4f >= none=%.4f", mWorst.MRR, mNone.MRR)
 	}
 }
+
+// TestRetrievalEvalCompareRerank prints the three T137 arms — hybrid, rerank
+// replacing hybrid, and RRF(hybrid, rerank) — for the oracle and reversing
+// mocks. Both mocks are rigged by construction (the oracle reads the QA
+// answers), so the numbers check the arm's mechanics; they are not evidence
+// for choosing a mode with a real reranker.
+func TestRetrievalEvalCompareRerank(t *testing.T) {
+	cfg := eval.HarnessConfig{CorpusDir: "testdata/corpus", QAPath: "testdata/qa.json", K: 5}
+	qaSet, err := eval.LoadQASet(cfg.QAPath)
+	if err != nil {
+		t.Fatalf("LoadQASet: %v", err)
+	}
+	h := eval.NewHarness(t, cfg)
+	_, before, err := h.RunAll(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, arm := range []struct {
+		name string
+		rr   reranker.Reranker
+	}{{"oracle", newOracleReranker(qaSet)}, {"reversing", reversingReranker{}}} {
+		c, err := h.CompareRerank(context.Background(), arm.rr)
+		if err != nil {
+			t.Fatalf("%s: %v", arm.name, err)
+		}
+		t.Logf("reranker=%s fusion=%s K=%d rerank_top_n=%d rrf_k=%d N=%d", arm.name, c.HybridFusion, c.K, c.RerankTopN, c.RRFK, c.Hybrid.TotalQueries)
+		t.Logf("  %-6s Hit@%d=%.4f MRR=%.4f", "hybrid", c.K, c.Hybrid.HitRateAtK, c.Hybrid.MRR)
+		t.Logf("  %-6s Hit@%d=%.4f MRR=%.4f dMRR=%+.4f [%+.4f, %+.4f]", "rerank", c.K, c.Rerank.HitRateAtK, c.Rerank.MRR, c.RerankMRRDelta.Mean, c.RerankMRRDelta.Low, c.RerankMRRDelta.High)
+		t.Logf("  %-6s Hit@%d=%.4f MRR=%.4f dMRR=%+.4f [%+.4f, %+.4f]", "rrf", c.K, c.RRF.HitRateAtK, c.RRF.MRR, c.RRFMRRDelta.Mean, c.RRFMRRDelta.Low, c.RRFMRRDelta.High)
+
+		if c.Hybrid.MRR != before.MRR {
+			t.Errorf("%s: hybrid arm MRR %.4f differs from RunAll %.4f", arm.name, c.Hybrid.MRR, before.MRR)
+		}
+		// The reranker only reorders the K results it is given, so no arm can
+		// change which documents are in the top K.
+		if c.Rerank.HitRateAtK != c.Hybrid.HitRateAtK || c.RRF.HitRateAtK != c.Hybrid.HitRateAtK {
+			t.Errorf("%s: Hit@K moved across arms: hybrid=%.4f rerank=%.4f rrf=%.4f", arm.name, c.Hybrid.HitRateAtK, c.Rerank.HitRateAtK, c.RRF.HitRateAtK)
+		}
+	}
+	_, after, err := h.RunAll(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.MRR != before.MRR {
+		t.Fatalf("CompareRerank left a reranker on the harness: MRR %.4f -> %.4f", before.MRR, after.MRR)
+	}
+}

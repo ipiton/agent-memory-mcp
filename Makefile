@@ -126,5 +126,6 @@ eval-recall:
 
 # Run the T44 rerank eval variant that compares no-rerank, oracle, and
 # reversing rerankers on the same corpus. Logs MRR deltas for inspection.
+# T137 adds the third arm, RRF(hybrid, rerank), next to hybrid and rerank.
 eval-rerank:
-	go test -tags=eval ./internal/rag/eval/ -count=1 -v -run TestRetrievalEval_WithRerankMock
+	go test -tags=eval ./internal/rag/eval/ -count=1 -v -run 'TestRetrievalEval_WithRerankMock|TestRetrievalEvalCompareRerank'

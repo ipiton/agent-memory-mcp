@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The evaluation harness can compare three rerank arms on one index: hybrid, rerank replacing the hybrid order, and RRF of the two. Run `make eval-rerank`; MRR deltas carry a 95% bootstrap interval. Server ranking and rerank settings are unchanged.
+
 ## [0.19.1] - 2026-11-24
 
 ### Fixed
