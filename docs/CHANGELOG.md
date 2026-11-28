@@ -16,6 +16,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Changed
 
 - `make eval-recall` now recalls 50 results per query and also reports Hit@10, Hit@20 and Hit@50, plus where the expected record ranked for each Hit@5 miss: 6–10, 11–20, 21–50, or not in the top 50. Hit@5 and MRR are still scored on the first five results and do not change.
+- `steward_run` finishes the contradiction scan faster: the cheap contradiction signals are checked before the embedding similarity, so pairs without a signal no longer cost a cosine. Findings, their order and the per-group limit are unchanged.
 
 ### Fixed
 
