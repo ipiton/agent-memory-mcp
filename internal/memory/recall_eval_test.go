@@ -142,12 +142,21 @@ func TestRecallEval(t *testing.T) {
 		t.Fatal("no cases: does the bank's `context` match the archive's directory names?")
 	}
 
+	// Hit@k and MRR are scored on the first k, as they always were; the recall
+	// itself reaches depth so that a miss can say where the expected record
+	// went (T144): just past the cut is an ordering problem a reranker could
+	// fix, absent from the candidates is a recall problem it cannot. Recall
+	// keeps a top-limit heap over the same scores, so a deeper limit does not
+	// reorder the first k.
 	const k = 5
+	const depth = 50
 	hits, mrrSum, misses := 0, 0.0, 0
+	deepHits := map[int]int{10: 0, 20: 0, depth: 0}
+	missRanks := map[string]int{}
 	type bucket struct{ n, hits int }
 	buckets := map[string]*bucket{}
 	for _, c := range cases {
-		results, err := store.Recall(context.Background(), c.question, Filters{}, k)
+		results, err := store.Recall(context.Background(), c.question, Filters{}, depth)
 		if err != nil {
 			t.Fatalf("recall %s: %v", c.slug, err)
 		}
@@ -167,13 +176,19 @@ func TestRecallEval(t *testing.T) {
 			buckets[ageBucket(c.ageDays)] = b
 		}
 		b.n++
-		if rank >= 0 {
+		for cut := range deepHits {
+			if rank >= 0 && rank < cut {
+				deepHits[cut]++
+			}
+		}
+		if rank >= 0 && rank < k {
 			b.hits++
 			hits++
 			mrrSum += 1.0 / float64(rank+1)
 			continue
 		}
 		misses++
+		missRanks[missRankBucket(rank)]++
 		if misses <= 5 {
 			t.Logf("  MISS %s q=%.70q", c.slug, c.question)
 		}
@@ -188,6 +203,30 @@ func TestRecallEval(t *testing.T) {
 		}
 	}
 	t.Logf("misses: %d of %d (%.1f%% headroom)", misses, len(cases), 100*float64(misses)/n)
+	t.Logf("deeper: Hit@10=%.4f Hit@20=%.4f Hit@%d=%.4f",
+		float64(deepHits[10])/n, float64(deepHits[20])/n, depth, float64(deepHits[depth])/n)
+	for _, name := range []string{"6-10", "11-20", "21-50", "not in top 50"} {
+		share := 0.0
+		if misses > 0 {
+			share = 100 * float64(missRanks[name]) / float64(misses)
+		}
+		t.Logf("  miss rank %-13s %3d (%.1f%% of misses)", name, missRanks[name], share)
+	}
+}
+
+// missRankBucket places a Hit@5 miss by where the expected record did land.
+// rank is zero-based, -1 when it is not among the 50 results at all.
+func missRankBucket(rank int) string {
+	switch {
+	case rank < 0:
+		return "not in top 50"
+	case rank < 10:
+		return "6-10"
+	case rank < 20:
+		return "11-20"
+	default:
+		return "21-50"
+	}
 }
 
 // buildRecallCases pairs every task slug that is both a memory `context` and a

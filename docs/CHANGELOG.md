@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- `make eval-recall` now recalls 50 results per query and also reports Hit@10, Hit@20 and Hit@50, plus where the expected record ranked for each Hit@5 miss: 6–10, 11–20, 21–50, or not in the top 50. Hit@5 and MRR are still scored on the first five results and do not change.
+
 ## [0.19.1] - 2026-11-24
 
 ### Fixed
