@@ -59,6 +59,29 @@ The stock encoder hashes ASCII tokens into 64 dimensions. It tests pipeline and
 ranking mechanics, not multilingual embedding quality. Use a real encoder for
 model-quality conclusions, and keep private corpora and question sets out of git.
 
+## Term forms against a copy of a deployed index (T185)
+
+`TestRetrievalLiveIndexTermForms` asks whether a query that names a thing by
+its abbreviation, slug or agent name (`short`), or by a synonym in the other
+language (`xlang`), finds the document worse than the same query with the full
+name (`full`). Re-embedding a real corpus per run takes hours, so the test opens
+a copy of a deployed index, updates it incrementally, and scores both the
+hybrid and the semantic-only arm with the service's own configuration
+(`config.LoadFromEnv`). It refuses to run against the configured live index.
+
+```sh
+sqlite3 <live index>/vectors.db ".backup <copy dir>/vectors.db"
+set -a; . /opt/homebrew/etc/agent-memory-mcp/config.env; set +a
+MCP_EVAL_INDEX_COPY=<copy dir> MCP_EVAL_TERMS_QA=<qa.json> \
+  go test -tags=eval ./internal/rag/... -run TestRetrievalLiveIndexTermForms -count=1 -v -timeout 60m
+```
+
+The QA set quotes the private corpus and stays out of git. Each query has
+type `<class>/<form>` and id `<triple>-<form>`; the three forms of a triple
+share the question template and the expected documents. The log prints Hit@5
+and MRR per form and per class for both arms, the MRR delta of each form
+against `full` paired by triple (95% bootstrap interval), and per-query ranks.
+
 ## Comparing rerank arms
 
 ```sh
