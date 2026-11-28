@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- The retrieval eval QA set has negative queries, which the corpus cannot answer: six `decoy` and five `off-domain` questions, marked by an empty `expected_doc_ids`. They are left out of Hit@5 and MRR, so the regression gate is unchanged. The metrics report a `negatives` block: the share of such queries that search answers with nothing, the share above the `0.1` noise floor, the spread of the best raw cosine for negative and positive queries, and what thresholds from 0.1 to 0.9 would silence. The server has no similarity threshold; this only measures. See [negative queries](RAG_EVAL.md#negative-queries).
+
 ## [0.19.1] - 2026-11-24
 
 ### Fixed

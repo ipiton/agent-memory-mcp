@@ -44,8 +44,22 @@ func TestRetrievalEval(t *testing.T) {
 		t.Logf("  type=%s count=%d hitrate=%.4f mrr=%.4f", t_, tm.Count, tm.HitRateAtK, tm.MRR)
 	}
 	for _, r := range results {
-		if !r.Hit {
+		if !r.Hit && !r.Query.Negative() {
 			t.Logf("  MISS id=%s type=%s q=%q top=%v expected=%v", r.Query.ID, r.Query.Type, r.Query.Question, r.TopK, r.Query.ExpectedDocIDs)
+		}
+	}
+	// T141: measurement only, no gate — the server has no threshold to check.
+	if n := metrics.Negatives; n != nil {
+		t.Logf("negatives N=%d silent=%.4f top_semantic>=noise_floor(%.2f)=%.4f", n.Count, n.SilentRate, eval.NoiseFloor, n.AboveNoiseFloorRate)
+		t.Logf("  top_semantic negatives min=%.4f median=%.4f max=%.4f", n.TopSemantic.Min, n.TopSemantic.Median, n.TopSemantic.Max)
+		t.Logf("  top_semantic positives min=%.4f median=%.4f max=%.4f", n.PositiveTopSemantic.Min, n.PositiveTopSemantic.Median, n.PositiveTopSemantic.Max)
+		for _, c := range n.Sweep {
+			t.Logf("  threshold=%.1f negatives_silenced=%.4f positive_hits_lost=%.4f", c.Threshold, c.NegativesSilenced, c.PositiveHitsLost)
+		}
+		for _, r := range results {
+			if r.Query.Negative() {
+				t.Logf("  NEGATIVE id=%s type=%s top_semantic=%.4f top=%v", r.Query.ID, r.Query.Type, r.TopSemantic, r.TopK)
+			}
 		}
 	}
 

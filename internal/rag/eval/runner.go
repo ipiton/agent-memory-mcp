@@ -220,7 +220,13 @@ func (h *Harness) runQuery(ctx context.Context, q QAQuery, semanticOnly bool) (Q
 
 	topIDs := make([]string, 0, len(resp.Results))
 	seen := map[string]struct{}{}
+	topSemantic := 0.0
 	for _, r := range resp.Results {
+		// The harness always asks for debug, so the breakdown carries the raw
+		// cosine the engine ranked on (T141).
+		if r.Debug != nil && r.Debug.Breakdown.Semantic > topSemantic {
+			topSemantic = r.Debug.Breakdown.Semantic
+		}
 		if _, dup := seen[r.Path]; dup {
 			continue
 		}
@@ -239,10 +245,11 @@ func (h *Harness) runQuery(ctx context.Context, q QAQuery, semanticOnly bool) (Q
 		}
 	}
 	return QAResult{
-		Query:    q,
-		TopK:     topIDs,
-		Hit:      firstHit >= 0,
-		FirstHit: firstHit,
+		Query:       q,
+		TopK:        topIDs,
+		Hit:         firstHit >= 0,
+		FirstHit:    firstHit,
+		TopSemantic: topSemantic,
 	}, nil
 }
 
