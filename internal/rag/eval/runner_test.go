@@ -5,10 +5,13 @@ package eval_test
 import (
 	"context"
 	"flag"
+	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ipiton/agent-memory-mcp/internal/rag/eval"
 	"github.com/ipiton/agent-memory-mcp/internal/reranker"
@@ -44,8 +47,22 @@ func TestRetrievalEval(t *testing.T) {
 		t.Logf("  type=%s count=%d hitrate=%.4f mrr=%.4f", t_, tm.Count, tm.HitRateAtK, tm.MRR)
 	}
 	for _, r := range results {
-		if !r.Hit {
+		if !r.Hit && !r.Query.Negative() {
 			t.Logf("  MISS id=%s type=%s q=%q top=%v expected=%v", r.Query.ID, r.Query.Type, r.Query.Question, r.TopK, r.Query.ExpectedDocIDs)
+		}
+	}
+	// T141: measurement only, no gate — the server has no threshold to check.
+	if n := metrics.Negatives; n != nil {
+		t.Logf("negatives N=%d silent=%.4f top_semantic>=noise_floor(%.2f)=%.4f", n.Count, n.SilentRate, eval.NoiseFloor, n.AboveNoiseFloorRate)
+		t.Logf("  top_semantic negatives min=%.4f median=%.4f max=%.4f", n.TopSemantic.Min, n.TopSemantic.Median, n.TopSemantic.Max)
+		t.Logf("  top_semantic positives min=%.4f median=%.4f max=%.4f", n.PositiveTopSemantic.Min, n.PositiveTopSemantic.Median, n.PositiveTopSemantic.Max)
+		for _, c := range n.Sweep {
+			t.Logf("  threshold=%.1f negatives_silenced=%.4f positive_hits_lost=%.4f", c.Threshold, c.NegativesSilenced, c.PositiveHitsLost)
+		}
+		for _, r := range results {
+			if r.Query.Negative() {
+				t.Logf("  NEGATIVE id=%s type=%s top_semantic=%.4f top=%v", r.Query.ID, r.Query.Type, r.TopSemantic, r.TopK)
+			}
 		}
 	}
 
@@ -69,6 +86,52 @@ func TestRetrievalEval(t *testing.T) {
 	if metrics.MRR+regressionTolerance < baseline.MRR {
 		t.Errorf("MRR regression: got %.4f, baseline %.4f, tolerance %.2f",
 			metrics.MRR, baseline.MRR, regressionTolerance)
+	}
+}
+
+// TestRetrievalEvalIgnoresCheckout is the T193 regression: the same corpus
+// under two roots, one with fresh mtimes and one with the old, uneven mtimes a
+// long-lived clone has, must rank identically. Before the harness pinned
+// mtimes, the second copy scored MRR 0.9091 against the first copy's 0.8788.
+func TestRetrievalEvalIgnoresCheckout(t *testing.T) {
+	old := time.Date(2026, 4, 27, 21, 51, 40, 0, time.UTC)
+	copies := map[string]func(rel string) time.Time{
+		filepath.Join(t.TempDir(), "fresh", "corpus"): func(string) time.Time { return time.Now() },
+		filepath.Join(t.TempDir(), "a", "long", "lived", "clone", "corpus"): func(rel string) time.Time {
+			if strings.HasPrefix(rel, "registers") {
+				return old.AddDate(0, 6, 0)
+			}
+			return old
+		},
+	}
+	var rankings []map[string][]string
+	for dir, mtime := range copies {
+		if err := os.CopyFS(dir, os.DirFS(filepath.Join("testdata", "corpus"))); err != nil {
+			t.Fatal(err)
+		}
+		if err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+			if err != nil {
+				return err
+			}
+			rel, _ := filepath.Rel(dir, path)
+			return os.Chtimes(path, mtime(rel), mtime(rel))
+		}); err != nil {
+			t.Fatal(err)
+		}
+		results, _, err := eval.NewHarness(t, eval.HarnessConfig{CorpusDir: dir, QAPath: filepath.Join("testdata", "qa.json"), K: 5}).RunAll(context.Background())
+		if err != nil {
+			t.Fatal(err)
+		}
+		ranking := make(map[string][]string, len(results))
+		for _, r := range results {
+			ranking[r.Query.ID] = r.TopK
+		}
+		rankings = append(rankings, ranking)
+	}
+	for id, top := range rankings[0] {
+		if !slices.Equal(top, rankings[1][id]) {
+			t.Errorf("query %s ranks differently across checkouts: %v vs %v", id, top, rankings[1][id])
+		}
 	}
 }
 
@@ -196,5 +259,52 @@ func TestRetrievalEval_WithRerankMock(t *testing.T) {
 	}
 	if mWorst.MRR >= mNone.MRR {
 		t.Errorf("reversing reranker should strictly degrade MRR: reversing=%.4f >= none=%.4f", mWorst.MRR, mNone.MRR)
+	}
+}
+
+// TestRetrievalEvalCompareRerank prints the three T137 arms — hybrid, rerank
+// replacing hybrid, and RRF(hybrid, rerank) — for the oracle and reversing
+// mocks. Both mocks are rigged by construction (the oracle reads the QA
+// answers), so the numbers check the arm's mechanics; they are not evidence
+// for choosing a mode with a real reranker.
+func TestRetrievalEvalCompareRerank(t *testing.T) {
+	cfg := eval.HarnessConfig{CorpusDir: "testdata/corpus", QAPath: "testdata/qa.json", K: 5}
+	qaSet, err := eval.LoadQASet(cfg.QAPath)
+	if err != nil {
+		t.Fatalf("LoadQASet: %v", err)
+	}
+	h := eval.NewHarness(t, cfg)
+	_, before, err := h.RunAll(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, arm := range []struct {
+		name string
+		rr   reranker.Reranker
+	}{{"oracle", newOracleReranker(qaSet)}, {"reversing", reversingReranker{}}} {
+		c, err := h.CompareRerank(context.Background(), arm.rr)
+		if err != nil {
+			t.Fatalf("%s: %v", arm.name, err)
+		}
+		t.Logf("reranker=%s fusion=%s K=%d rerank_top_n=%d rrf_k=%d N=%d", arm.name, c.HybridFusion, c.K, c.RerankTopN, c.RRFK, c.Hybrid.TotalQueries)
+		t.Logf("  %-6s Hit@%d=%.4f MRR=%.4f", "hybrid", c.K, c.Hybrid.HitRateAtK, c.Hybrid.MRR)
+		t.Logf("  %-6s Hit@%d=%.4f MRR=%.4f dMRR=%+.4f [%+.4f, %+.4f]", "rerank", c.K, c.Rerank.HitRateAtK, c.Rerank.MRR, c.RerankMRRDelta.Mean, c.RerankMRRDelta.Low, c.RerankMRRDelta.High)
+		t.Logf("  %-6s Hit@%d=%.4f MRR=%.4f dMRR=%+.4f [%+.4f, %+.4f]", "rrf", c.K, c.RRF.HitRateAtK, c.RRF.MRR, c.RRFMRRDelta.Mean, c.RRFMRRDelta.Low, c.RRFMRRDelta.High)
+
+		if c.Hybrid.MRR != before.MRR {
+			t.Errorf("%s: hybrid arm MRR %.4f differs from RunAll %.4f", arm.name, c.Hybrid.MRR, before.MRR)
+		}
+		// The reranker only reorders the K results it is given, so no arm can
+		// change which documents are in the top K.
+		if c.Rerank.HitRateAtK != c.Hybrid.HitRateAtK || c.RRF.HitRateAtK != c.Hybrid.HitRateAtK {
+			t.Errorf("%s: Hit@K moved across arms: hybrid=%.4f rerank=%.4f rrf=%.4f", arm.name, c.Hybrid.HitRateAtK, c.Rerank.HitRateAtK, c.RRF.HitRateAtK)
+		}
+	}
+	_, after, err := h.RunAll(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if after.MRR != before.MRR {
+		t.Fatalf("CompareRerank left a reranker on the harness: MRR %.4f -> %.4f", before.MRR, after.MRR)
 	}
 }

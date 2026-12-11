@@ -1,6 +1,6 @@
 BINARY_NAME=agent-memory-mcp
 
-.PHONY: build run test vet fmt-check local-smoke plugin-smoke plugin-pin plugin-install-check eval eval-compare eval-update eval-rerank eval-corpus eval-real eval-recall eval-permute eval-flatten
+.PHONY: build run test vet fmt-check local-smoke memory-watchdog-smoke plugin-smoke plugin-pin plugin-install-check eval eval-compare eval-update eval-rerank eval-corpus eval-real eval-recall eval-permute eval-flatten
 
 # Build next to the binary and rename over it. Writing in place while the
 # launchd instances run it leaves macOS with a stale code-signature cache for
@@ -35,6 +35,11 @@ fmt-check:
 
 local-smoke:
 	./scripts/local-smoke.sh
+
+# deploy/macos/memory-watchdog.sh against fake launchctl/curl/osascript, run
+# with /bin/bash 3.2. macOS only, so not in CI.
+memory-watchdog-smoke:
+	./scripts/memory-watchdog-smoke.sh
 
 # The Claude Code plugin from a fresh machine, against a local stand-in for
 # GitHub Releases. No Claude Code, no network, no state of this machine.
@@ -126,5 +131,6 @@ eval-recall:
 
 # Run the T44 rerank eval variant that compares no-rerank, oracle, and
 # reversing rerankers on the same corpus. Logs MRR deltas for inspection.
+# T137 adds the third arm, RRF(hybrid, rerank), next to hybrid and rerank.
 eval-rerank:
-	go test -tags=eval ./internal/rag/eval/ -count=1 -v -run TestRetrievalEval_WithRerankMock
+	go test -tags=eval ./internal/rag/eval/ -count=1 -v -run 'TestRetrievalEval_WithRerankMock|TestRetrievalEvalCompareRerank'
