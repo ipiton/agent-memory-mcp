@@ -59,7 +59,8 @@ var agentTargets = []agentTarget{
 	{Name: "gemini", Label: "Gemini CLI", Format: formatMCPServers,
 		Path: func(home, _ string) string { return filepath.Join(home, ".gemini", "settings.json") }},
 	{Name: "opencode", Label: "OpenCode", Format: formatOpenCode,
-		Path: func(home, _ string) string { return filepath.Join(home, ".config", "opencode", "opencode.json") }},
+		Path:       openCodeConfigPath,
+		ManualHint: "agent-memory-mcp config opencode, then paste the entry by hand"},
 	{Name: "vscode", Label: "VS Code (Copilot)", Format: formatVSCode,
 		Path: func(home, goos string) string {
 			if goos == "darwin" {
@@ -70,6 +71,39 @@ var agentTargets = []agentTarget{
 		ManualHint: "code --add-mcp '{\"name\":\"<name>\",...}'"},
 	{Name: "windsurf", Label: "Windsurf", Format: formatMCPServers,
 		Path: func(home, _ string) string { return filepath.Join(home, ".codeium", "windsurf", "mcp_config.json") }},
+}
+
+// openCodeConfigPath is the global OpenCode config, same on macOS and Linux.
+// OpenCode reads opencode.json or opencode.jsonc there; an existing .jsonc is
+// edited in place rather than shadowed by a new .json next to it.
+func openCodeConfigPath(home, _ string) string {
+	dir := filepath.Join(home, ".config", "opencode")
+	jsonPath := filepath.Join(dir, "opencode.json")
+	if _, err := os.Stat(jsonPath); os.IsNotExist(err) {
+		jsoncPath := filepath.Join(dir, "opencode.jsonc")
+		if _, err := os.Stat(jsoncPath); err == nil {
+			return jsoncPath
+		}
+	}
+	return jsonPath
+}
+
+// isOpenCodeV2 reports whether an OpenCode "mcp" object uses the V2 layout,
+// where servers sit under "mcp.servers" and a server has no "enabled" field.
+// A V1 server that happens to be named "servers" is an entry with a "type".
+func isOpenCodeV2(mcp []jsonMember) bool {
+	for _, m := range mcp {
+		if m.Key != "servers" {
+			continue
+		}
+		var obj map[string]json.RawMessage
+		if json.Unmarshal(m.Value, &obj) != nil {
+			return false
+		}
+		_, hasType := obj["type"]
+		return !hasType
+	}
+	return false
 }
 
 func findAgentTarget(name string) (agentTarget, bool) {
@@ -388,6 +422,26 @@ func applyJSONEntry(target agentTarget, original []byte, opts agentSetupOptions)
 	}
 
 	want := launchEntry(target, opts.Launcher)
+
+	// OpenCode V2 keeps servers under "mcp.servers" and dropped "enabled"
+	// (servers connect unless "disabled"). A file already in that layout gets
+	// a V2 entry; any other file, a new one included, gets the V1 entry, which
+	// both V1 and V2 releases read.
+	var openCodeMCP []jsonMember
+	openCodeV2 := target.Format == formatOpenCode && isOpenCodeV2(servers)
+	if openCodeV2 {
+		openCodeMCP = servers
+		servers = []jsonMember{}
+		for _, m := range openCodeMCP {
+			if m.Key == "servers" {
+				var err error
+				if servers, err = decodeOrderedObject(m.Value); err != nil {
+					return nil, "", "", "", fmt.Errorf("\"mcp.servers\" is not an object: %v", err)
+				}
+			}
+		}
+		delete(want, "enabled")
+	}
 	action := "add"
 	oldText := ""
 	entry := want
@@ -423,7 +477,11 @@ func applyJSONEntry(target agentTarget, original []byte, opts agentSetupOptions)
 	}
 	entryRaw := bytes.TrimRight(entryBuf.Bytes(), "\n")
 	servers = setMember(servers, opts.ServerName, entryRaw)
-	top = setMember(top, key, encodeOrderedObject(servers))
+	container := encodeOrderedObject(servers)
+	if openCodeV2 {
+		container = encodeOrderedObject(setMember(openCodeMCP, "servers", container))
+	}
+	top = setMember(top, key, container)
 
 	var out bytes.Buffer
 	if err := json.Indent(&out, encodeOrderedObject(top), "", detectIndent(original)); err != nil {

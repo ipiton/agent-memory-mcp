@@ -7,6 +7,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `agent-memory-mcp config opencode` prints the OpenCode entry to paste by hand, and [OpenCode on Linux](OPENCODE.md) covers the binary, config locations and HTTP mode as a remote server.
+
+### Changed
+
+- `setup opencode` follows the layout of the existing config: a file with servers under `mcp.servers` (OpenCode V2) gets a V2 entry without `enabled`, any other file keeps getting the V1 entry. An existing `opencode.jsonc` is edited in place when there is no `opencode.json`, instead of creating one next to it.
+
 ## [0.19.1] - 2026-11-24
 
 ### Fixed

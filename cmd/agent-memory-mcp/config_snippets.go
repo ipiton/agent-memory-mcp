@@ -30,7 +30,7 @@ func runConfig(args []string) error {
 
 	if fs.NArg() != 1 {
 		fs.Usage()
-		return errors.New("target client is required: claude-desktop, cursor, or codex")
+		return errors.New("target client is required: claude-desktop, cursor, codex, or opencode")
 	}
 
 	projectRoot := *root
@@ -88,9 +88,33 @@ func generateClientConfig(target string, opts clientConfigOptions) (snippet stri
 		return snippet, "~/.cursor/mcp.json", nil
 	case "codex":
 		return codexConfigSnippet(opts.ServerName, launcher), "~/.codex/config.toml", nil
+	case "opencode":
+		snippet, err = openCodeConfigSnippet(opts.ServerName, launcher)
+		if err != nil {
+			return "", "", err
+		}
+		return snippet, "~/.config/opencode/opencode.json", nil
 	default:
-		return "", "", fmt.Errorf("unsupported client %q: use claude-desktop, cursor, or codex", target)
+		return "", "", fmt.Errorf("unsupported client %q: use claude-desktop, cursor, codex, or opencode", target)
 	}
+}
+
+// openCodeConfigSnippet prints the same V1 entry `setup opencode` writes into
+// a new file: OpenCode V1 and V2 both read it.
+func openCodeConfigSnippet(serverName string, launcher string) (string, error) {
+	target, _ := findAgentTarget("opencode")
+	payload := map[string]any{
+		"$schema": "https://opencode.ai/config.json",
+		"mcp":     map[string]any{serverName: launchEntry(target, launcher)},
+	}
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false) // keep the launcher's "&&" readable
+	enc.SetIndent("", "  ")
+	if err := enc.Encode(payload); err != nil {
+		return "", fmt.Errorf("marshal config snippet: %w", err)
+	}
+	return strings.TrimRight(b.String(), "\n"), nil
 }
 
 func jsonConfigSnippet(serverName string, launcher string) (string, error) {
