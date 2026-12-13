@@ -49,37 +49,29 @@ func applyMemoryLimit(cfg config.Config, fileLogger *logger.FileLogger) {
 		return
 	}
 	debug.SetMemoryLimit(int64(cfg.MemoryLimitMB) << 20)
-	if fileLogger != nil {
-		fileLogger.Info("Go memory limit set", zap.Int("mb", cfg.MemoryLimitMB))
-	}
+	fileLogger.Info("Go memory limit set", zap.Int("mb", cfg.MemoryLimitMB))
 }
 
 // initRAGEngine builds the RAG engine when enabled, returning nil when disabled
 // or when initialization fails (both degrade gracefully).
 func initRAGEngine(cfg config.Config, fileLogger *logger.FileLogger) *rag.Engine {
 	if !cfg.RAG.Enabled {
-		if fileLogger != nil {
-			fileLogger.Info("RAG engine disabled by configuration")
-		}
+		fileLogger.Info("RAG engine disabled by configuration")
 		return nil
 	}
 
 	ragEngine := rag.NewEngine(cfg, fileLogger)
 	if ragEngine == nil {
-		if fileLogger != nil {
-			fileLogger.Warn("RAG engine initialization failed - RAG features will be unavailable",
-				zap.String("rag_index_path", cfg.RAG.IndexPath),
-				zap.String("jina_api_key_set", config.BoolToString(cfg.Embeddings.JinaAPIKey != "")),
-				zap.String("ollama_url", cfg.Embeddings.OllamaBaseURL),
-			)
-		}
+		fileLogger.Warn("RAG engine initialization failed - RAG features will be unavailable",
+			zap.String("rag_index_path", cfg.RAG.IndexPath),
+			zap.String("jina_api_key_set", config.BoolToString(cfg.Embeddings.JinaAPIKey != "")),
+			zap.String("ollama_url", cfg.Embeddings.OllamaBaseURL),
+		)
 		return nil
 	}
-	if fileLogger != nil {
-		fileLogger.Info("RAG engine initialized successfully",
-			zap.String("rag_index_path", cfg.RAG.IndexPath),
-		)
-	}
+	fileLogger.Info("RAG engine initialized successfully",
+		zap.String("rag_index_path", cfg.RAG.IndexPath),
+	)
 	return ragEngine
 }
 
@@ -107,9 +99,7 @@ func initMemoryStore(cfg config.Config, fileLogger *logger.FileLogger) (*memory.
 	emb, err := embedder.New(cfg.EmbedderConfig(), embedderLogger)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "warning: embedder unavailable, memory will use text-only matching: %v\n", err)
-		if fileLogger != nil {
-			fileLogger.Warn("Embedder initialization failed, memory will use text-only matching", zap.Error(err))
-		}
+		fileLogger.Warn("Embedder initialization failed, memory will use text-only matching", zap.Error(err))
 		emb = nil
 	}
 
@@ -127,33 +117,27 @@ func initMemoryStore(cfg config.Config, fileLogger *logger.FileLogger) (*memory.
 	// configured. Reading it here held up every other part of the server.
 	memoryStore, err := memory.OpenStoreDeferred(cfg.Memory.DBPath, embedder.AsService(emb), storeLogger)
 	if err != nil {
-		if fileLogger != nil {
-			fileLogger.Warn("Memory store initialization failed - memory features will be unavailable",
-				zap.String("memory_db_path", cfg.Memory.DBPath),
-				zap.Error(err),
-			)
-		}
+		fileLogger.Warn("Memory store initialization failed - memory features will be unavailable",
+			zap.String("memory_db_path", cfg.Memory.DBPath),
+			zap.Error(err),
+		)
 		if emb != nil {
 			emb.Close()
 		}
 		return nil, nil
 	}
 
-	if fileLogger != nil {
-		fileLogger.Info("Memory store initialized successfully",
-			zap.String("memory_db_path", cfg.Memory.DBPath),
-		)
-	}
+	fileLogger.Info("Memory store initialized successfully",
+		zap.String("memory_db_path", cfg.Memory.DBPath),
+	)
 	// T116: the CLI and every session hook write to this same file with their
 	// own Store, and the daemon serves everything but Get from a cache nothing
 	// invalidated — so those records stayed invisible until a restart. The
 	// daemon watches the file and converges. Failure here is not fatal: the
 	// service works exactly as it did before, just without convergence.
 	if err := memoryStore.WatchForeignWrites(context.Background()); err != nil {
-		if fileLogger != nil {
-			fileLogger.Warn("Foreign-write watch unavailable; records written by the CLI will stay invisible until restart",
-				zap.Error(err))
-		}
+		fileLogger.Warn("Foreign-write watch unavailable; records written by the CLI will stay invisible until restart",
+			zap.Error(err))
 	}
 
 	// T48: propagate the sediment feature flag into the store so
@@ -225,9 +209,7 @@ func initStewardService(cfg config.Config, memoryStore *memory.Store, fileLogger
 	}
 	stewardSvc, err := steward.NewService(memoryStore, sLogger)
 	if err != nil {
-		if fileLogger != nil {
-			fileLogger.Warn("Steward service initialization failed", zap.Error(err))
-		}
+		fileLogger.Warn("Steward service initialization failed", zap.Error(err))
 		return nil, nil
 	}
 

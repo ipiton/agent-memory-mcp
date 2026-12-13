@@ -91,14 +91,12 @@ func requireTrustedOrigin(server *MCPServer, next http.Handler) http.Handler {
 			return
 		}
 
-		if server.fileLogger != nil {
-			server.fileLogger.Warn("HTTP request rejected",
-				zap.String("reason", reason),
-				zap.String("host", r.Host),
-				zap.String("origin", origin),
-				zap.String("path", r.URL.Path),
-			)
-		}
+		server.fileLogger.Warn("HTTP request rejected",
+			zap.String("reason", reason),
+			zap.String("host", r.Host),
+			zap.String("origin", origin),
+			zap.String("path", r.URL.Path),
+		)
 		http.Error(w, "Forbidden: "+reason, http.StatusForbidden)
 	})
 }
