@@ -214,13 +214,11 @@ func (s *MCPServer) invokeTool(name string, handler toolHandler, args map[string
 			Message: fmt.Sprintf("internal error in tool %s", name),
 			Data:    fmt.Sprint(r),
 		}
-		if s.fileLogger != nil {
-			s.fileLogger.Error("tool handler panicked",
-				zap.String("tool", name),
-				zap.Any("panic", r),
-				zap.ByteString("stack", debug.Stack()),
-			)
-		}
+		s.fileLogger.Error("tool handler panicked",
+			zap.String("tool", name),
+			zap.Any("panic", r),
+			zap.ByteString("stack", debug.Stack()),
+		)
 	}()
 	return handler(args)
 }

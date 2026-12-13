@@ -95,12 +95,10 @@ func New(cfg config.Config, guard *paths.Guard) *MCPServer {
 	ragEngine := initRAGEngine(cfg, fileLogger)
 	memoryStore, emb := initMemoryStore(cfg, fileLogger)
 
-	if fileLogger != nil {
-		fileLogger.Info("MCP server initialized",
-			zap.Bool("rag_available", ragEngine != nil),
-			zap.Bool("memory_available", memoryStore != nil),
-		)
-	}
+	fileLogger.Info("MCP server initialized",
+		zap.Bool("rag_available", ragEngine != nil),
+		zap.Bool("memory_available", memoryStore != nil),
+	)
 
 	stewardSvc, stewardSched := initStewardService(cfg, memoryStore, fileLogger)
 
@@ -248,12 +246,10 @@ func RunHTTP(ctx context.Context, server *MCPServer, l *HTTPListener) error {
 	var mux http.Handler = buildHTTPMux(server)
 	logHTTPExposurePolicy(server)
 
-	if server.fileLogger != nil {
-		server.fileLogger.Info("Starting HTTP server",
-			zap.String("address", l.server.Addr),
-			zap.String("mode", server.config.HTTP.Mode),
-		)
-	}
+	server.fileLogger.Info("Starting HTTP server",
+		zap.String("address", l.server.Addr),
+		zap.String("mode", server.config.HTTP.Mode),
+	)
 	l.handler.Store(&mux)
 
 	select {
@@ -518,28 +514,22 @@ func (s *MCPServer) ReloadConfig(newCfg config.Config) {
 	}
 
 	if !newCfg.RAG.Enabled {
-		if s.fileLogger != nil {
-			s.fileLogger.Info("Config reload: RAG disabled")
-		}
+		s.fileLogger.Info("Config reload: RAG disabled")
 		return
 	}
 
 	engine := rag.NewEngine(newCfg, s.fileLogger)
 	if engine == nil {
-		if s.fileLogger != nil {
-			s.fileLogger.Warn("Config reload: RAG engine initialization failed")
-		}
+		s.fileLogger.Warn("Config reload: RAG engine initialization failed")
 		return
 	}
 
 	s.ragEngine = engine
-	if s.fileLogger != nil {
-		s.fileLogger.Info("Config reload: RAG engine restarted",
-			zap.String("root_path", newCfg.RootPath),
-			zap.Bool("rag_enabled", newCfg.RAG.Enabled),
-			zap.Strings("index_dirs", newCfg.RAG.IndexDirs),
-		)
-	}
+	s.fileLogger.Info("Config reload: RAG engine restarted",
+		zap.String("root_path", newCfg.RootPath),
+		zap.Bool("rag_enabled", newCfg.RAG.Enabled),
+		zap.Strings("index_dirs", newCfg.RAG.IndexDirs),
+	)
 }
 
 // ReloadRAG is the legacy entry point kept for any external callers. New code
@@ -573,10 +563,8 @@ func (s *MCPServer) Shutdown() {
 	if s.embedder != nil {
 		s.embedder.Close()
 	}
-	if s.fileLogger != nil {
-		if err := s.fileLogger.Sync(); err != nil {
-			fmt.Fprintf(os.Stderr, "warning: failed to sync file logger: %v\n", err)
-		}
+	if err := s.fileLogger.Sync(); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: failed to sync file logger: %v\n", err)
 	}
 }
 

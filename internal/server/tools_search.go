@@ -14,12 +14,10 @@ import (
 
 func (s *MCPServer) callSemanticSearch(args map[string]any) (any, *rpcError) {
 	if err := s.requireRAGEngine(); err != nil {
-		if s.fileLogger != nil {
-			s.fileLogger.Warn("semantic_search called but RAG engine is not available",
-				zap.Bool("rag_enabled_in_config", s.config.RAG.Enabled),
-				zap.String("rag_index_path", s.config.RAG.IndexPath),
-			)
-		}
+		s.fileLogger.Warn("semantic_search called but RAG engine is not available",
+			zap.Bool("rag_enabled_in_config", s.config.RAG.Enabled),
+			zap.String("rag_index_path", s.config.RAG.IndexPath),
+		)
 		return nil, err
 	}
 
@@ -37,9 +35,7 @@ func (s *MCPServer) callSemanticSearch(args map[string]any) (any, *rpcError) {
 
 	results, err := s.getRagEngine().Search(context.Background(), query, limit, sourceType, debug)
 	if err != nil {
-		if s.fileLogger != nil {
-			s.fileLogger.Error("search failed", zap.Error(err), zap.String("query", query))
-		}
+		s.fileLogger.Error("search failed", zap.Error(err), zap.String("query", query))
 		return nil, &rpcError{Code: rpcErrServerError, Message: fmt.Sprintf("search failed: %v", err)}
 	}
 
@@ -54,9 +50,7 @@ func (s *MCPServer) callIndexDocuments(_ map[string]any) (any, *rpcError) {
 	engine := s.getRagEngine()
 	err := engine.IndexDocuments(context.Background())
 	if err != nil {
-		if s.fileLogger != nil {
-			s.fileLogger.Error("document indexing failed", zap.Error(err))
-		}
+		s.fileLogger.Error("document indexing failed", zap.Error(err))
 		return nil, &rpcError{Code: rpcErrServerError, Message: "document indexing failed", Data: err.Error()}
 	}
 
@@ -67,9 +61,7 @@ func (s *MCPServer) callIndexDocuments(_ map[string]any) (any, *rpcError) {
 	// called out by name.
 	report, covErr := engine.Coverage()
 	if covErr != nil {
-		if s.fileLogger != nil {
-			s.fileLogger.Warn("coverage report unavailable after indexing", zap.Error(covErr))
-		}
+		s.fileLogger.Warn("coverage report unavailable after indexing", zap.Error(covErr))
 		return toolResultText("Documents indexed successfully. (Coverage report unavailable: " + covErr.Error() + ")"), nil
 	}
 	return toolResultText(rag.FormatCoverage(report)), nil

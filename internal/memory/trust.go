@@ -252,9 +252,6 @@ func TruncateRunes(s string, maxRunes int) string {
 	return string(runes[:maxRunes]) + "..."
 }
 
-// MemoryEntity returns the entity type (engineering type or memory type) for external consumers.
-func MemoryEntity(m *Memory) string { return memoryEntity(m) }
-
 // MemoryService returns the service name extracted from metadata or tags.
 func MemoryService(m *Memory) string { return memoryService(m) }
 

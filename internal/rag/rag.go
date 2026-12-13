@@ -279,13 +279,11 @@ func NewEngine(cfg config.Config, fileLogger *logger.FileLogger) *Engine {
 
 	emb, err := embedder.New(cfg.EmbedderConfig(), zapLogger)
 	if err != nil {
-		if fileLogger != nil {
-			fileLogger.Error("Failed to initialize embedder",
-				zap.Error(err),
-				zap.String("jina_api_key_set", config.BoolToString(cfg.Embeddings.JinaAPIKey != "")),
-				zap.String("ollama_url", cfg.Embeddings.OllamaBaseURL),
-			)
-		}
+		fileLogger.Error("Failed to initialize embedder",
+			zap.Error(err),
+			zap.String("jina_api_key_set", config.BoolToString(cfg.Embeddings.JinaAPIKey != "")),
+			zap.String("ollama_url", cfg.Embeddings.OllamaBaseURL),
+		)
 		return nil
 	}
 
@@ -342,12 +340,10 @@ func NewEngine(cfg config.Config, fileLogger *logger.FileLogger) *Engine {
 		VectorIdleUnload:     cfg.RAG.VectorIdleUnload,
 	}, zapLogger)
 	if err != nil {
-		if fileLogger != nil {
-			fileLogger.Error("Failed to initialize vector service",
-				zap.Error(err),
-				zap.String("rag_index_path", cfg.RAG.IndexPath),
-			)
-		}
+		fileLogger.Error("Failed to initialize vector service",
+			zap.Error(err),
+			zap.String("rag_index_path", cfg.RAG.IndexPath),
+		)
 		return nil
 	}
 
@@ -362,9 +358,7 @@ func NewEngine(cfg config.Config, fileLogger *logger.FileLogger) *Engine {
 	}
 
 	if cfg.RAG.AutoIndex {
-		if fileLogger != nil {
-			fileLogger.Info("Starting auto-indexing check")
-		}
+		fileLogger.Info("Starting auto-indexing check")
 		engine.bgWG.Add(1)
 		go func() {
 			defer engine.bgWG.Done()
@@ -372,9 +366,7 @@ func NewEngine(cfg config.Config, fileLogger *logger.FileLogger) *Engine {
 		}()
 
 		if cfg.RAG.FileWatcher {
-			if fileLogger != nil {
-				fileLogger.Info("Starting file watcher for auto-reindexing")
-			}
+			fileLogger.Info("Starting file watcher for auto-reindexing")
 			engine.bgWG.Add(1)
 			go func() {
 				defer engine.bgWG.Done()
@@ -383,13 +375,11 @@ func NewEngine(cfg config.Config, fileLogger *logger.FileLogger) *Engine {
 		}
 	}
 
-	if fileLogger != nil {
-		fileLogger.Info("RAG engine created successfully",
-			zap.String("repo_root", repoRoot),
-			zap.Strings("index_dirs", indexDirs),
-			zap.String("rag_index_path", cfg.RAG.IndexPath),
-		)
-	}
+	fileLogger.Info("RAG engine created successfully",
+		zap.String("repo_root", repoRoot),
+		zap.Strings("index_dirs", indexDirs),
+		zap.String("rag_index_path", cfg.RAG.IndexPath),
+	)
 
 	return engine
 }

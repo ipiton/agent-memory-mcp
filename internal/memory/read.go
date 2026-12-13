@@ -505,10 +505,6 @@ func (ms *Store) recall(ctx context.Context, query string, filters Filters, limi
 	return results, nil
 }
 
-func (ms *Store) matchCachedFilters(m *cachedMemory, filters Filters) bool {
-	return ms.matchCachedFiltersWithTagSet(m, filters, nil)
-}
-
 // matchCachedFiltersWithTagSet is the hot-path variant called by Recall/List
 // loops. The caller pre-builds the filter tag-set once outside the loop;
 // this avoids the O(M) per-memory allocation of m.Tags into a set that the
