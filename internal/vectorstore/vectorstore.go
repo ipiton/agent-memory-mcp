@@ -48,6 +48,9 @@ type Store interface {
 	DeleteIndexedFile(filePath string) error
 	// Orphan cleanup
 	CleanOrphans() (int, error)
+	// StartKeywordOptimize merges the keyword index in the background, at most
+	// once a day; the indexer calls it after a run that changed something.
+	StartKeywordOptimize()
 }
 
 // Chunk represents a document chunk with its embedding vector and metadata.
@@ -123,6 +126,8 @@ type SQLiteStore struct {
 	backfill sync.WaitGroup
 	stop     chan struct{}
 	stopOnce sync.Once
+	// keywordOptimizing is set while a background merge of the keyword index runs.
+	keywordOptimizing bool
 }
 
 // indexVersionKey is the metadata key the indexer stamps in the same
