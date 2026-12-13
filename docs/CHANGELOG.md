@@ -19,6 +19,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 - `make eval-recall` now recalls 50 results per query and also reports Hit@10, Hit@20 and Hit@50, plus where the expected record ranked for each Hit@5 miss: 6–10, 11–20, 21–50, or not in the top 50. Hit@5 and MRR are still scored on the first five results and do not change.
 - `steward_run` finishes the contradiction scan faster: the cheap contradiction signals are checked before the embedding similarity, so pairs without a signal no longer cost a cosine. Findings, their order and the per-group limit are unchanged.
+- `semantic_search` ranks vectors about three times faster: stored vector norms are computed once on write instead of on every query, and the dot product runs in parallel partial sums. On a 120k-chunk index the vector phase went from 121–144 ms to 42–50 ms per query. Scores are unchanged up to floating-point rounding, results the same.
 - `setup opencode` follows the layout of the existing config: a file with servers under `mcp.servers` (OpenCode V2) gets a V2 entry without `enabled`, any other file keeps getting the V1 entry. An existing `opencode.jsonc` is edited in place when there is no `opencode.json`, instead of creating one next to it.
 
 ### Fixed
