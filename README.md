@@ -50,6 +50,7 @@ More in [Features](docs/FEATURES.md).
 |---|---|
 | Claude Code plugin | [PLUGIN.md](docs/PLUGIN.md) |
 | Standalone install, connecting agents, team service | [INSTALLATION.md](docs/INSTALLATION.md) |
+| OpenCode on Linux | [OPENCODE.md](docs/OPENCODE.md) |
 | Tools and CLI | [MCP_TOOLS.md](docs/MCP_TOOLS.md), [CLI.md](docs/CLI.md) |
 | Configuration | [CONFIGURATION.md](docs/CONFIGURATION.md) |
 | Stewardship and memory lifecycle | [STEWARDSHIP.md](docs/STEWARDSHIP.md) |

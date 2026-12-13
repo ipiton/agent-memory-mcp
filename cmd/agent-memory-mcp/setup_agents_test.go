@@ -212,6 +212,109 @@ func TestSetupAgentVSCodeLinuxPath(t *testing.T) {
 	}
 }
 
+func TestSetupAgentOpenCodeLinuxPath(t *testing.T) {
+	target, _ := findAgentTarget("opencode")
+	if got, want := target.Path("/home/u", "linux"), "/home/u/.config/opencode/opencode.json"; got != want {
+		t.Fatalf("linux path = %q, want %q", got, want)
+	}
+}
+
+func TestSetupAgentOpenCodeV2Layout(t *testing.T) {
+	target, _ := findAgentTarget("opencode")
+	home := t.TempDir()
+	path := target.Path(home, "linux")
+	original := "{\n  \"mcp\": {\n    \"timeout\": {\"catalog\": 30000},\n    \"servers\": {\"other\": {\"type\": \"local\", \"command\": [\"x\"]}}\n  }\n}\n"
+	writeFixture(t, path, original)
+
+	if _, err := setupAgent(target, home, "linux", testSetupOpts(true, false)); err != nil {
+		t.Fatalf("--yes: %v", err)
+	}
+	data, _ := os.ReadFile(path)
+	var doc struct {
+		MCP struct {
+			Timeout json.RawMessage           `json:"timeout"`
+			Servers map[string]map[string]any `json:"servers"`
+			Memory  json.RawMessage           `json:"memory"`
+		} `json:"mcp"`
+	}
+	if err := json.Unmarshal(data, &doc); err != nil {
+		t.Fatalf("written file is not JSON: %v\n%s", err, data)
+	}
+	if doc.MCP.Memory != nil {
+		t.Fatalf("V2 file got a V1 entry at mcp.memory:\n%s", data)
+	}
+	if !jsonEqual(doc.MCP.Timeout, []byte(`{"catalog": 30000}`)) {
+		t.Fatalf("mcp.timeout changed: %s", doc.MCP.Timeout)
+	}
+	if _, ok := doc.MCP.Servers["other"]; !ok {
+		t.Fatalf("foreign server dropped:\n%s", data)
+	}
+	entry := doc.MCP.Servers["memory"]
+	if _, has := entry["enabled"]; has {
+		t.Fatalf("V2 entry must not carry \"enabled\": %v", entry)
+	}
+	want := launchEntry(target, testLauncher)
+	delete(want, "enabled")
+	if !launchFieldsEqual(entry, want) {
+		t.Fatalf("entry = %v, want launch fields %v", entry, want)
+	}
+
+	r, err := setupAgent(target, home, "linux", testSetupOpts(true, false))
+	if err != nil || r.Action != "unchanged" {
+		t.Fatalf("re-run = %+v, %v; want unchanged", r, err)
+	}
+}
+
+func TestSetupAgentOpenCodeV1ServerNamedServers(t *testing.T) {
+	// A V1 server literally named "servers" is not the V2 layout.
+	mcp, err := decodeOrderedObject([]byte(`{"servers": {"type": "local", "command": ["x"]}}`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if isOpenCodeV2(mcp) {
+		t.Fatal("a V1 entry named \"servers\" was taken for the V2 layout")
+	}
+}
+
+func TestSetupAgentOpenCodeEditsExistingJSONC(t *testing.T) {
+	target, _ := findAgentTarget("opencode")
+	home := t.TempDir()
+	jsonc := filepath.Join(home, ".config", "opencode", "opencode.jsonc")
+	writeFixture(t, jsonc, "{\"theme\": \"dark\"}\n")
+
+	if got := target.Path(home, "linux"); got != jsonc {
+		t.Fatalf("path = %q, want the existing %q", got, jsonc)
+	}
+	if _, err := setupAgent(target, home, "linux", testSetupOpts(true, false)); err != nil {
+		t.Fatalf("--yes: %v", err)
+	}
+	data, _ := os.ReadFile(jsonc)
+	assertRegistered(t, target, data)
+	if _, err := os.Stat(filepath.Join(home, ".config", "opencode", "opencode.json")); !os.IsNotExist(err) {
+		t.Fatal("a new opencode.json was created next to the existing opencode.jsonc")
+	}
+
+	// With both files present, opencode.json wins, as before.
+	both := t.TempDir()
+	writeFixture(t, filepath.Join(both, ".config", "opencode", "opencode.jsonc"), "{}\n")
+	writeFixture(t, filepath.Join(both, ".config", "opencode", "opencode.json"), "{}\n")
+	if got, want := target.Path(both, "linux"), filepath.Join(both, ".config", "opencode", "opencode.json"); got != want {
+		t.Fatalf("path = %q, want %q", got, want)
+	}
+}
+
+func TestSetupAgentOpenCodeCommentsPointAtConfigCommand(t *testing.T) {
+	target, _ := findAgentTarget("opencode")
+	home := t.TempDir()
+	jsonc := filepath.Join(home, ".config", "opencode", "opencode.jsonc")
+	writeFixture(t, jsonc, "{\n  // mine\n  \"mcp\": {},\n}\n")
+
+	_, err := setupAgent(target, home, "linux", testSetupOpts(true, false))
+	if err == nil || !strings.Contains(err.Error(), "agent-memory-mcp config opencode") {
+		t.Fatalf("err = %v, want a refusal pointing at `config opencode`", err)
+	}
+}
+
 func TestRunSetupAgentRejectsUnknownAgentAndBadName(t *testing.T) {
 	if err := runSetupAgent("notepad", nil); err == nil || !strings.Contains(err.Error(), "claude-code") {
 		t.Fatalf("err = %v, want unknown-agent error listing the targets", err)

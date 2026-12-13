@@ -42,6 +42,49 @@ func TestGenerateClientConfigClaudeDesktop(t *testing.T) {
 	}
 }
 
+func TestGenerateClientConfigOpenCode(t *testing.T) {
+	snippet, configPath, err := generateClientConfig("opencode", clientConfigOptions{
+		ServerName:  "memory",
+		ProjectRoot: "/tmp/project",
+		Command:     "/usr/local/bin/agent-memory-mcp",
+	})
+	if err != nil {
+		t.Fatalf("generateClientConfig: %v", err)
+	}
+	if configPath != "~/.config/opencode/opencode.json" {
+		t.Fatalf("configPath = %q", configPath)
+	}
+	if strings.Contains(snippet, "\\u0026") {
+		t.Fatalf("snippet escapes &&, people paste it by hand:\n%s", snippet)
+	}
+
+	var payload struct {
+		MCP map[string]struct {
+			Type    string   `json:"type"`
+			Command []string `json:"command"`
+			Enabled bool     `json:"enabled"`
+		} `json:"mcp"`
+	}
+	if err := json.Unmarshal([]byte(snippet), &payload); err != nil {
+		t.Fatalf("json.Unmarshal: %v\n%s", err, snippet)
+	}
+	server := payload.MCP["memory"]
+	want := []string{shellLauncher, "-lc", "cd '/tmp/project' && MCP_HTTP_MODE=stdio exec '/usr/local/bin/agent-memory-mcp'"}
+	if server.Type != "local" || !server.Enabled || strings.Join(server.Command, "\x00") != strings.Join(want, "\x00") {
+		t.Fatalf("server = %+v, want local, enabled, command %q", server, want)
+	}
+
+	// The snippet is the entry `setup opencode` writes, so a pasted config is
+	// recognised as already configured.
+	target, _ := findAgentTarget("opencode")
+	home := t.TempDir()
+	writeFixture(t, target.Path(home, "linux"), snippet)
+	r, err := setupAgent(target, home, "linux", agentSetupOptions{ServerName: "memory", Launcher: want[2]})
+	if err != nil || r.Action != "unchanged" {
+		t.Fatalf("setup on the pasted snippet = %+v, %v; want unchanged", r, err)
+	}
+}
+
 func TestGenerateClientConfigCodex(t *testing.T) {
 	snippet, configPath, err := generateClientConfig("codex", clientConfigOptions{
 		ServerName:  "memory",

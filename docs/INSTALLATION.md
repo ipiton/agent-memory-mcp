@@ -320,6 +320,8 @@ Dry run: nothing written. Re-run with --yes to apply.
 
 The existing config is kept as it is, other servers and keys included, and a timestamped backup is written next to it. Running the command again changes nothing. If a server with the same name already launches something else, the command stops; `--force` replaces only its launch command. Other flags: `--name`, `--root`, `--command`. Restart the agent afterwards.
 
+For OpenCode on Linux (binary, config location, OpenCode V1 and V2 config layouts, HTTP mode as a remote server) see [OpenCode on Linux](OPENCODE.md).
+
 For Claude Code, `agent-memory-mcp setup` (no agent name) also installs the session hooks that capture knowledge automatically; see [Hooks](HOOKS.md).
 
 ## MCP client configuration
@@ -397,6 +399,16 @@ Example generated output:
 command = "/bin/sh"
 args = ["-lc", "cd '/path/to/your/project' && exec '/absolute/path/to/agent-memory-mcp'"]
 ```
+
+### OpenCode
+
+Paste into `~/.config/opencode/opencode.json`:
+
+```bash
+agent-memory-mcp config opencode
+```
+
+The snippet is the same V1 entry `setup opencode` writes into a new file; OpenCode V1 and V2 both read it. For the V2 `mcp.servers` layout and a remote (HTTP) entry, see [OpenCode on Linux](OPENCODE.md).
 
 ### Rename the server or override paths
 
