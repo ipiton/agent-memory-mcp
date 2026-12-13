@@ -1,10 +1,14 @@
 package vectorstore
 
 import (
+	"fmt"
+	"math"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
+	"github.com/ipiton/agent-memory-mcp/internal/scoring"
 	"go.uber.org/zap"
 )
 
@@ -181,4 +185,69 @@ func TestCloseWaitsForBackgroundLoad(t *testing.T) {
 	// A call after Close must not start another load against the closed db.
 	s.StartVectorLoad()
 	s.bg.Wait()
+}
+
+// Ranking takes the stored vector's norm from the index instead of recomputing
+// it and sums the dot product in parallel partial sums. Scores must stay what
+// scoring.CosineSimilarity gives up to rounding, including after a slot was
+// replaced in place or filled by the last one on removal.
+func TestRankVectorsScoresMatchCosine(t *testing.T) {
+	const dim = 67 // not a multiple of 8: covers the tail of dot
+	s, err := NewSQLiteStore(filepath.Join(t.TempDir(), "v.db"), dim, zap.NewNop())
+	if err != nil {
+		t.Fatalf("NewSQLiteStore: %v", err)
+	}
+	defer func() { _ = s.Close() }()
+
+	vecs := map[string][]float32{}
+	var chunks []Chunk
+	for i := range 50 {
+		id := fmt.Sprintf("c%d", i)
+		vecs[id] = randomEmbedding(dim)
+		chunks = append(chunks, Chunk{ID: id, DocPath: fmt.Sprintf("d%d.md", i), Content: "x", Embedding: vecs[id]})
+	}
+	if err := s.Upsert(chunks); err != nil {
+		t.Fatalf("Upsert: %v", err)
+	}
+	// Load from disk first (appendBlob), so the edits below go through put and
+	// remove on the in-memory index.
+	if err := s.ensureVectors(); err != nil {
+		t.Fatalf("ensureVectors: %v", err)
+	}
+	// Replace one vector in place and remove one so the last slot moves.
+	vecs["c3"] = randomEmbedding(dim)
+	if err := s.Upsert([]Chunk{{ID: "c3", DocPath: "d3.md", Content: "x", Embedding: vecs["c3"]}}); err != nil {
+		t.Fatalf("Upsert replace: %v", err)
+	}
+	if err := s.DeleteByDocPath("d7.md"); err != nil {
+		t.Fatalf("DeleteByDocPath: %v", err)
+	}
+	delete(vecs, "c7")
+
+	query := randomEmbedding(dim)
+	results, _, err := s.Search(query, 0)
+	if err != nil {
+		t.Fatalf("Search: %v", err)
+	}
+	if len(results) == 0 {
+		t.Fatal("no results")
+	}
+	for _, r := range results {
+		want := scoring.CosineSimilarity(query, vecs[r.ID])
+		if math.Abs(r.Score-want) > 1e-12 {
+			t.Errorf("%s: score %v, want %v", r.ID, r.Score, want)
+		}
+	}
+	for id, v := range vecs {
+		if scoring.CosineSimilarity(query, v) >= 0.1 && !slices.ContainsFunc(results, func(r SearchResult) bool { return r.ID == id }) {
+			t.Errorf("%s scores above the threshold but is missing", id)
+		}
+	}
+
+	if got := s.rankVectors(make([]float32, dim), 10); len(got) != 0 {
+		t.Errorf("zero query returned %d results", len(got))
+	}
+	if got := s.rankVectors(query[:dim-1], 10); len(got) != 0 {
+		t.Errorf("query of the wrong length returned %d results", len(got))
+	}
 }

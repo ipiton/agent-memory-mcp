@@ -814,6 +814,13 @@ func (s *SQLiteStore) rankVectors(queryEmbedding []float32, limit int) []SearchR
 
 	const minScore = 0.1
 
+	// A query of another length, or a zero query, scores 0 against everything,
+	// which is below minScore: nothing would be returned.
+	queryNorm := vectorNorm(queryEmbedding)
+	if len(queryEmbedding) != x.dim || queryNorm == 0 {
+		return []SearchResult{}
+	}
+
 	// Candidates are slots until the end, so a chunk the heap later evicts
 	// costs no copy of its identity.
 	type scored struct {
@@ -829,7 +836,12 @@ func (s *SQLiteStore) rankVectors(queryEmbedding []float32, limit int) []SearchR
 	}
 	var all []scored
 	for i := range x.len() {
-		score := CosineSimilarity(queryEmbedding, x.vector(i))
+		// Cosine similarity with both norms computed once instead of per
+		// comparison; see vectorIndex.norms and dot.
+		if x.norms[i] == 0 {
+			continue
+		}
+		score := dot(queryEmbedding, x.vector(i)) / (queryNorm * x.norms[i])
 		if score < minScore {
 			continue
 		}
