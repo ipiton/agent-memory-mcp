@@ -7,6 +7,22 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+
+- `make test` and CI fail when a registered MCP tool has no catalog row in [MCP_TOOLS.md](MCP_TOOLS.md), or when the catalog lists a tool the server does not register. The failure names the tools. The catalog now covers `resolve_review_queue` and `recount_references`.
+- The evaluation harness can compare three rerank arms on one index: hybrid, rerank replacing the hybrid order, and RRF of the two. Run `make eval-rerank`; MRR deltas carry a 95% bootstrap interval. Server ranking and rerank settings are unchanged.
+- The retrieval eval QA set has negative queries, which the corpus cannot answer: six `decoy` and five `off-domain` questions, marked by an empty `expected_doc_ids`. They are left out of Hit@5 and MRR, so the regression gate is unchanged. The metrics report a `negatives` block: the share of such queries that search answers with nothing, the share above the `0.1` noise floor, the spread of the best raw cosine for negative and positive queries, and what thresholds from 0.1 to 0.9 would silence. The server has no similarity threshold; this only measures. See [negative queries](RAG_EVAL.md#negative-queries).
+- macOS watchdog for the local launchd services the memory banks depend on: `deploy/macos/memory-watchdog.sh` with a launchd agent template and a service list. Every 5 minutes it notifies about a service that is not loaded, a restart loop, a health URL failing 3 passes in a row, a down embedder (one alert for all banks), a failed periodic job, and the watchdog itself not running. See [Watchdog for local daemons](INSTALLATION.md#watchdog-for-local-daemons-optional); logic is covered by `make memory-watchdog-smoke`.
+
+### Changed
+
+- `make eval-recall` now recalls 50 results per query and also reports Hit@10, Hit@20 and Hit@50, plus where the expected record ranked for each Hit@5 miss: 6–10, 11–20, 21–50, or not in the top 50. Hit@5 and MRR are still scored on the first five results and do not change.
+- `steward_run` finishes the contradiction scan faster: the cheap contradiction signals are checked before the embedding similarity, so pairs without a signal no longer cost a cosine. Findings, their order and the per-group limit are unchanged.
+
+### Fixed
+
+- The retrieval eval gives the same numbers in every checkout of one revision. It used to read the corpus files' modification times into the recency boost, so a long-lived clone scored MRR 0.9091 and a fresh worktree 0.8788. The harness now indexes a copy whose files all share one fixed time; the committed baseline is refreshed to MRR 0.8788, Hit@5 unchanged at 0.9394. Server ranking is unchanged.
+
 ## [0.19.1] - 2026-11-24
 
 ### Fixed

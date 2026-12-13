@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"io/fs"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -16,6 +17,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/ipiton/agent-memory-mcp/internal/config"
 	"github.com/ipiton/agent-memory-mcp/internal/rag"
@@ -64,7 +66,12 @@ type Harness struct {
 	k               int
 	fusion          string
 	maxChunksPerDoc int
+	reranker        reranker.Reranker
 }
+
+// corpusMTime is the mtime every indexed corpus file gets (T193). Any single
+// value gives every document the same recency boost; this one is just fixed.
+var corpusMTime = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 
 // NewHarness builds a Harness that can be used in the enclosing test.
 // Bootstrap failures call t.Fatalf; on success, cleanup is scheduled via t.Cleanup.
@@ -82,6 +89,25 @@ func NewHarness(t *testing.T, cfg HarnessConfig) *Harness {
 	if info, err := os.Stat(corpusAbs); err != nil || !info.IsDir() {
 		t.Fatalf("corpus dir not a directory: %q (%v)", corpusAbs, err)
 	}
+
+	// T193: recencyBoost scores each file's mtime against time.Now(), and a
+	// checkout's mtimes are whatever git left there — months old in a long-lived
+	// clone, minutes old in a fresh worktree. The same revision measured MRR
+	// 0.9091 in one and 0.8788 in the other. Index a copy whose files all carry
+	// one fixed mtime, so the ranking depends on the corpus content alone.
+	pinned := filepath.Join(t.TempDir(), "corpus")
+	if err := os.CopyFS(pinned, os.DirFS(corpusAbs)); err != nil {
+		t.Fatalf("copy corpus: %v", err)
+	}
+	if err := filepath.WalkDir(pinned, func(path string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		return os.Chtimes(path, corpusMTime, corpusMTime)
+	}); err != nil {
+		t.Fatalf("pin corpus mtimes: %v", err)
+	}
+	corpusAbs = pinned
 
 	queries, err := LoadQASet(cfg.QAPath)
 	if err != nil {
@@ -156,6 +182,7 @@ func NewHarness(t *testing.T, cfg HarnessConfig) *Harness {
 		k:               cfg.K,
 		fusion:          ragCfg.RAG.Fusion,
 		maxChunksPerDoc: cfg.MaxChunksPerDoc,
+		reranker:        cfg.Reranker,
 	}
 }
 
@@ -202,6 +229,96 @@ func (h *Harness) CompareRankings(ctx context.Context) (*RankingComparison, erro
 	return &RankingComparison{HybridFusion: h.fusion, K: h.k, MaxChunksPerDoc: h.maxChunksPerDoc, Hybrid: hybrid, Semantic: semantic}, nil
 }
 
+// rerankTopN is the candidate cap rag.Engine.SetReranker applies when none
+// was configured, which is always the case in the harness. The reranker only
+// ever sees the search results, so the head it reorders is min(rerankTopN, K).
+const rerankTopN = 40
+
+// rerankRRFK is the production RRF constant (MCP_RAG_RRF_K default), reused
+// for the hybrid/rerank merge so the two RRF uses are not tuned separately.
+const rerankRRFK = 60
+
+// bootstrapResamples and bootstrapSeed fix the confidence intervals, so a
+// rerun on the same index prints the same numbers.
+const (
+	bootstrapResamples = 2000
+	bootstrapSeed      = 137
+)
+
+// RerankComparison holds three arms measured on one index and QA set (T137):
+// the hybrid order, the hybrid order replaced by the reranker (what the server
+// does), and both orders merged by RRF. Deltas are against hybrid, paired per
+// query, with a 95% bootstrap interval.
+type RerankComparison struct {
+	HybridFusion    string       `json:"hybrid_fusion"`
+	K               int          `json:"k"`
+	MaxChunksPerDoc int          `json:"max_chunks_per_doc"`
+	RerankTopN      int          `json:"rerank_top_n"`
+	RRFK            int          `json:"rrf_k"`
+	Hybrid          *EvalMetrics `json:"hybrid"`
+	Rerank          *EvalMetrics `json:"rerank"`
+	RRF             *EvalMetrics `json:"rrf"`
+	RerankMRRDelta  MetricDelta  `json:"rerank_mrr_delta"`
+	RRFMRRDelta     MetricDelta  `json:"rrf_mrr_delta"`
+}
+
+// CompareRerank runs every query twice against the same index — without and
+// with rr through the engine's own rerank path — and scores a third arm that
+// fuses those two chunk orders by RRF. The server is untouched: the fusion
+// happens here, and the harness's configured reranker is restored afterwards.
+func (h *Harness) CompareRerank(ctx context.Context, rr reranker.Reranker) (*RerankComparison, error) {
+	defer h.engine.SetReranker(h.reranker)
+	hybrid := make([]QAResult, 0, len(h.queries))
+	reranked := make([]QAResult, 0, len(h.queries))
+	fused := make([]QAResult, 0, len(h.queries))
+	for _, q := range h.queries {
+		h.engine.SetReranker(nil)
+		hResp, err := h.engine.Search(ctx, q.Question, h.k, q.SourceType, true)
+		if err != nil {
+			return nil, fmt.Errorf("hybrid arm, query %s: %w", q.ID, err)
+		}
+		h.engine.SetReranker(rr)
+		rResp, err := h.engine.Search(ctx, q.Question, h.k, q.SourceType, true)
+		if err != nil {
+			return nil, fmt.Errorf("rerank arm, query %s: %w", q.ID, err)
+		}
+
+		byID := make(map[string]rag.SearchResult, len(hResp.Results))
+		hIDs := make([]string, len(hResp.Results))
+		for i, r := range hResp.Results {
+			byID[r.ID] = r
+			hIDs[i] = r.ID
+		}
+		rIDs := make([]string, len(rResp.Results))
+		for i, r := range rResp.Results {
+			byID[r.ID] = r
+			rIDs[i] = r.ID
+		}
+		fusedIDs := FuseRRF(hIDs, rIDs, rerankRRFK)
+		fusedResults := make([]rag.SearchResult, len(fusedIDs))
+		for i, id := range fusedIDs {
+			fusedResults[i] = byID[id]
+		}
+
+		hybrid = append(hybrid, h.score(q, hResp.Results))
+		reranked = append(reranked, h.score(q, rResp.Results))
+		fused = append(fused, h.score(q, fusedResults))
+	}
+	hybridRR := ReciprocalRanks(hybrid)
+	return &RerankComparison{
+		HybridFusion:    h.fusion,
+		K:               h.k,
+		MaxChunksPerDoc: h.maxChunksPerDoc,
+		RerankTopN:      min(rerankTopN, h.k),
+		RRFK:            rerankRRFK,
+		Hybrid:          AggregateMetrics(h.queries, hybrid, h.k),
+		Rerank:          AggregateMetrics(h.queries, reranked, h.k),
+		RRF:             AggregateMetrics(h.queries, fused, h.k),
+		RerankMRRDelta:  PairedBootstrap(hybridRR, ReciprocalRanks(reranked), bootstrapResamples, bootstrapSeed),
+		RRFMRRDelta:     PairedBootstrap(hybridRR, ReciprocalRanks(fused), bootstrapResamples, bootstrapSeed),
+	}, nil
+}
+
 // RunQuery runs a single QAQuery through the engine and returns the matched
 // QAResult including rank of the first expected doc ID.
 func (h *Harness) RunQuery(ctx context.Context, q QAQuery) (QAResult, error) {
@@ -217,10 +334,21 @@ func (h *Harness) runQuery(ctx context.Context, q QAQuery, semanticOnly bool) (Q
 	if err != nil {
 		return QAResult{Query: q, FirstHit: -1}, err
 	}
+	return h.score(q, resp.Results), nil
+}
 
-	topIDs := make([]string, 0, len(resp.Results))
+// score de-duplicates ranked chunks by document and records the rank of the
+// first expected document within the top K.
+func (h *Harness) score(q QAQuery, results []rag.SearchResult) QAResult {
+	topIDs := make([]string, 0, len(results))
 	seen := map[string]struct{}{}
-	for _, r := range resp.Results {
+	topSemantic := 0.0
+	for _, r := range results {
+		// The harness always asks for debug, so the breakdown carries the raw
+		// cosine the engine ranked on (T141).
+		if r.Debug != nil && r.Debug.Breakdown.Semantic > topSemantic {
+			topSemantic = r.Debug.Breakdown.Semantic
+		}
 		if _, dup := seen[r.Path]; dup {
 			continue
 		}
@@ -239,11 +367,12 @@ func (h *Harness) runQuery(ctx context.Context, q QAQuery, semanticOnly bool) (Q
 		}
 	}
 	return QAResult{
-		Query:    q,
-		TopK:     topIDs,
-		Hit:      firstHit >= 0,
-		FirstHit: firstHit,
-	}, nil
+		Query:       q,
+		TopK:        topIDs,
+		Hit:         firstHit >= 0,
+		FirstHit:    firstHit,
+		TopSemantic: topSemantic,
+	}
 }
 
 func containsString(haystack []string, needle string) bool {

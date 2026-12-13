@@ -493,3 +493,66 @@ launchctl load ~/Library/LaunchAgents/com.agent-memory-mcp.plist
 # Stop
 launchctl unload ~/Library/LaunchAgents/com.agent-memory-mcp.plist
 ```
+
+### Watchdog for local daemons (optional)
+
+launchd restarts a `KeepAlive` service forever and notifies no one, so a crash loop or a hung server stays invisible: the prompt hook only shows an empty search block, which also happens on an ordinary timeout. [`deploy/macos/memory-watchdog.sh`](../deploy/macos/memory-watchdog.sh) is a launchd agent that runs every 5 minutes, reads `launchctl print` and the health URLs of the services in [`memory-watchdog.conf`](../deploy/macos/memory-watchdog.conf), and shows a macOS notification (plus a log line) when:
+
+| Condition | Default threshold |
+|---|---|
+| a listed label is not loaded in launchd | first pass |
+| `runs` grew by more than `MEMORY_WATCHDOG_RESTARTS` in one pass (restart loop) | 2 |
+| a health URL failed `MEMORY_WATCHDOG_HEALTH_PASSES` passes in a row | 3 (timeout `MEMORY_WATCHDOG_HEALTH_TIMEOUT`, 5 s) |
+| the shared embedder is down | one alert; instance health alerts wait until it is back |
+| a periodic `job` exited non-zero | first pass |
+| the watchdog itself did not run for 3 intervals (time asleep excluded) | 3 × `MEMORY_WATCHDOG_INTERVAL` |
+
+Each condition alerts once when it starts; recovery is only logged. State and log live in `~/Library/Application Support/agent-memory-mcp/memory-watchdog/` (`state.tsv`, `watchdog.log`). A hang without a crash is caught only by the health check.
+
+Install (edit `memory-watchdog.conf` first if your labels or ports differ):
+
+```bash
+DIR="$HOME/.local/share/agent-memory-mcp/watchdog"
+mkdir -p "$DIR"
+cp deploy/macos/memory-watchdog.sh deploy/macos/memory-watchdog.conf "$DIR/"
+sed -e "s|__INSTALL_DIR__|$DIR|g" -e "s|__HOME__|$HOME|g" \
+  deploy/macos/com.agent-memory-mcp.watchdog.plist \
+  > ~/Library/LaunchAgents/com.agent-memory-mcp.watchdog.plist
+launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/com.agent-memory-mcp.watchdog.plist
+```
+
+Check that it runs:
+
+```bash
+launchctl print "gui/$(id -u)/com.agent-memory-mcp.watchdog" | grep -E 'runs|last exit code'
+cat "$HOME/Library/Application Support/agent-memory-mcp/memory-watchdog/state.tsv"
+"$DIR/memory-watchdog.sh" --self-check   # prints a line only if the watchdog stopped
+```
+
+`--self-check` notifies and writes nothing, so it can run from a `UserPromptSubmit` hook to catch a watchdog that is no longer loaded. The script logic is covered by `make memory-watchdog-smoke` (fake `launchctl`, `curl`, `osascript`; macOS only, not in CI).
+
+Verify that alerts really fire (expect one notification per step):
+
+1. Restart loop: create a test agent with a broken program and add it to the config:
+
+   ```bash
+   cat > ~/Library/LaunchAgents/com.agent-memory-mcp.watchdog-test.plist <<'PLIST'
+   <?xml version="1.0" encoding="UTF-8"?>
+   <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+   <plist version="1.0"><dict>
+     <key>Label</key><string>com.agent-memory-mcp.watchdog-test</string>
+     <key>ProgramArguments</key><array><string>/nonexistent/binary</string></array>
+     <key>KeepAlive</key><true/>
+   </dict></plist>
+   PLIST
+   echo "com.agent-memory-mcp.watchdog-test daemon" >> "$DIR/memory-watchdog.conf"
+   launchctl bootstrap "gui/$(id -u)" ~/Library/LaunchAgents/com.agent-memory-mcp.watchdog-test.plist
+   ```
+
+   Within 2 passes (≤10 min; or run `"$DIR/memory-watchdog.sh"` twice by hand) a "restart loop" notification appears. Clean up: `launchctl bootout "gui/$(id -u)/com.agent-memory-mcp.watchdog-test"`, delete the plist and the config line; the next pass alerts "not loaded" once if the line is still there.
+2. Hung embedder: `launchctl kill SIGSTOP "gui/$(id -u)/com.llamacpp.embeddinggemma"`. After 3 passes there is exactly one "embedder … all memory banks are stalled" notification, not one per bank.
+3. Recovery: `launchctl kill SIGCONT "gui/$(id -u)/com.llamacpp.embeddinggemma"`. The next passes are silent; `watchdog.log` records `recovered`.
+
+To test without real notifications, point `MEMORY_WATCHDOG_OSASCRIPT` at a stub script and `MEMORY_WATCHDOG_STATE_DIR` at a temporary directory.
+
+Uninstall: `launchctl bootout "gui/$(id -u)/com.agent-memory-mcp.watchdog"` and delete the plist, `$DIR` and the state directory.
