@@ -153,7 +153,11 @@ func (s *SQLiteStore) keywordCandidates(match string, limit int) (map[string]Sea
 }
 
 func keywordQueryTerms(query string) []string {
-	terms := uniqueKeywordTerms(stemTokens(tokenizeKeywordText(query)))
+	// Russian function words go before stemming, so a stem that happens to equal
+	// a content word is never lost. Unlike the English ones they are dropped even
+	// next to identifier punctuation: Cyrillic particles do not occur inside
+	// technical identifiers, and "для auth-service" is the common shape.
+	terms := uniqueKeywordTerms(stemTokens(dropRussianFunctionWords(tokenizeKeywordText(query))))
 	// Punctuation can make function words part of a technical identifier.
 	for _, field := range strings.Fields(query) {
 		field = strings.Trim(field, "\"'.,!?;()[]{}<>")
@@ -174,6 +178,24 @@ func keywordQueryTerms(query string) []string {
 	return contentTerms
 }
 
+// dropRussianFunctionWords removes prepositions, conjunctions, particles and
+// question words from raw (not yet stemmed) query tokens. Such a word is in
+// most chunks of a Russian corpus: "в" alone matches two thirds of the live
+// index, and FTS5 computes bm25 for every match, so one of them costs more than
+// all the content terms together. A query made only of such words is kept as is.
+func dropRussianFunctionWords(tokens []string) []string {
+	content := make([]string, 0, len(tokens))
+	for _, token := range tokens {
+		if !isRussianFunctionWord(token) {
+			content = append(content, token)
+		}
+	}
+	if len(content) == 0 {
+		return tokens
+	}
+	return content
+}
+
 // Question grammar should not promote English prose over a relevant source
 // written in another language. Stored tokens and exact phrase boosts stay intact.
 func isEnglishFunctionWord(term string) bool {
@@ -184,6 +206,20 @@ func isEnglishFunctionWord(term string) bool {
 		"of", "on", "or", "should", "that", "the", "their", "them", "there",
 		"these", "they", "this", "those", "to", "was", "were", "what", "when",
 		"where", "which", "who", "why", "will", "with", "would":
+		return true
+	default:
+		return false
+	}
+}
+
+// Words that also work as content ("есть", "нет", "да", "все", "так") stay out.
+func isRussianFunctionWord(token string) bool {
+	switch token {
+	case "а", "без", "бы", "в", "во", "где", "для", "до", "его", "ее", "её", "ещё", "еще",
+		"за", "зачем", "и", "из", "или", "их", "к", "как", "какая", "какие", "какой", "ко",
+		"когда", "ли", "между", "мы", "на", "над", "но", "о", "об", "он", "она", "они", "оно",
+		"от", "по", "под", "почему", "при", "про", "с", "со", "то", "тоже", "также", "у",
+		"уже", "чем", "через", "что", "это", "я", "ты", "вы", "не", "ни", "же", "только":
 		return true
 	default:
 		return false

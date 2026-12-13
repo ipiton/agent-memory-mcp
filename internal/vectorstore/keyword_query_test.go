@@ -13,7 +13,12 @@ func TestKeywordQueryTermsIgnoreEnglishFunctionWords(t *testing.T) {
 		{"How is a canary deployment rolled back?", []string{"canary", "deployment", "rolled", "back"}},
 		{"Which gateway routes have already been approved?", []string{"gateway", "routes", "already", "approved"}},
 		{"What was decided about GRPC_KEEPALIVE_TIME_MS?", []string{"what", "was", "decided", "about", "grpc", "keepalive", "time", "ms"}},
-		{"Как откатываются миграции?", stemTokens([]string{"как", "откатываются", "миграции"})},
+		{"Как откатываются миграции?", stemTokens([]string{"откатываются", "миграции"})},
+		{"как устроен деплой sema в k3s", append(stemTokens([]string{"устроен", "деплой"}), "sema", "k3s")},
+		{"helm chart для auth-service", []string{"helm", "chart", "auth", "service"}},
+		{"как и почему", stemTokens([]string{"как", "и", "почему"})},
+		{"что это", stemTokens([]string{"что", "это"})},
+		{"the как", []string{"the"}},
 		{"the who", []string{"the", "who"}},
 		{"to", []string{"to"}},
 		{"DO_NOT_RETRY", []string{"do", "not", "retry"}},
@@ -82,5 +87,33 @@ func TestKeywordSearchKeepsFunctionWordsInsideIdentifiers(t *testing.T) {
 				t.Fatalf("search %q = %v, want the exact identifier first", identifier, ids)
 			}
 		})
+	}
+}
+
+func TestKeywordSearchIgnoresRussianQuestionGrammar(t *testing.T) {
+	store := newTestStore(t)
+	if err := store.Upsert([]Chunk{
+		{ID: "guide", DocPath: "docs/deploy.md", Content: "деплой сервиса через helm"},
+		{ID: "grammar", DocPath: "docs/other.md", Content: "как в при для и что это"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ids := keywordIDs(t, store, "как устроен деплой в helm")
+	if !reflect.DeepEqual(ids, []string{"guide"}) {
+		t.Fatalf("keyword matches = %v, want only the guide", ids)
+	}
+}
+
+func TestKeywordSearchKeepsPhraseOfRussianFunctionWords(t *testing.T) {
+	store := newTestStore(t)
+	if err := store.Upsert([]Chunk{
+		{ID: "phrase", DocPath: "docs/phrase.md", Content: "как и почему"},
+		{ID: "other", DocPath: "docs/other.md", Content: "деплой"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	ids := keywordIDs(t, store, "как и почему")
+	if len(ids) == 0 || ids[0] != "phrase" {
+		t.Fatalf("keyword matches = %v, want the phrase chunk first", ids)
 	}
 }

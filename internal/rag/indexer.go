@@ -402,6 +402,9 @@ func (re *Engine) IndexDocuments(ctx context.Context) error {
 	} else if orphans > 0 {
 		re.logger.Info("Post-indexing orphan cleanup", zap.Int("removed", orphans))
 	}
+	if len(toAdd) > 0 || len(toRemove) > 0 {
+		store.StartKeywordOptimize()
+	}
 
 	duration := time.Since(startTime)
 	re.logger.Info("Indexing completed", zap.Duration("duration", duration))
