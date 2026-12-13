@@ -27,59 +27,20 @@ func buildSessionSchema(summaryDesc string, extras map[string]any) map[string]an
 		summaryDesc = "Raw session summary text"
 	}
 	properties := map[string]any{
-		"summary": map[string]any{
-			"type":        "string",
-			"description": summaryDesc,
-		},
-		"mode": map[string]any{
-			"type":        "string",
-			"enum":        []string{"coding", "incident", "migration", "research", "cleanup", "chat"},
-			"default":     "coding",
-			"description": "Optional session mode that influences conservative type fallback",
-		},
-		"context": map[string]any{
-			"type":        "string",
-			"description": "Optional project, task, or workflow context",
-		},
-		"service": map[string]any{
-			"type":        "string",
-			"description": "Optional service or component name",
-		},
-		"started_at": map[string]any{
-			"type":        "string",
-			"format":      "date-time",
-			"description": "Optional RFC3339 session start timestamp",
-		},
-		"ended_at": map[string]any{
-			"type":        "string",
-			"format":      "date-time",
-			"description": "Optional RFC3339 session end timestamp",
-		},
-		"tags": map[string]any{
-			"type":        "array",
-			"items":       map[string]any{"type": "string"},
-			"description": "Optional tags copied into extracted candidates and raw session memory",
-		},
-		"metadata": map[string]any{
-			"type":                 "object",
-			"additionalProperties": map[string]any{"type": "string"},
-			"description":          "Optional string metadata for the raw session summary",
-		},
-		"format": map[string]any{
-			"type":        "string",
-			"enum":        []string{"text", "json"},
-			"default":     "text",
-			"description": "Return a human-readable report or structured JSON",
-		},
+		"summary":    schemaStr(summaryDesc),
+		"mode":       schemaEnum("Optional session mode that influences conservative type fallback", "coding", "coding", "incident", "migration", "research", "cleanup", "chat"),
+		"context":    schemaStr("Optional project, task, or workflow context"),
+		"service":    schemaStr("Optional service or component name"),
+		"started_at": schemaTime("Optional RFC3339 session start timestamp"),
+		"ended_at":   schemaTime("Optional RFC3339 session end timestamp"),
+		"tags":       schemaStrList("Optional tags copied into extracted candidates and raw session memory"),
+		"metadata":   schemaStrMap("Optional string metadata for the raw session summary"),
+		"format":     schemaFormat("Return a human-readable report or structured JSON"),
 	}
 	for k, v := range extras {
 		properties[k] = v
 	}
-	return map[string]any{
-		"type":       "object",
-		"properties": properties,
-		"required":   []string{"summary"},
-	}
+	return schemaObject(properties, "summary")
 }
 
 // reviewedPlanProperties are the T139 write-time guards. runSessionAnalysis
@@ -87,34 +48,15 @@ func buildSessionSchema(summaryDesc string, extras map[string]any) map[string]an
 // dry_run=false declare them too, not only accept_session_changes.
 func reviewedPlanProperties() map[string]any {
 	return map[string]any{
-		"plan_fingerprint": map[string]any{
-			"type":        "string",
-			"description": "From review_session_changes: write only that plan, fail without writing if it changed",
-		},
-		"decisions": map[string]any{
-			"type":                 "object",
-			"additionalProperties": map[string]any{"type": "string"},
-			"description":          "action id -> update|merge|keep_existing|reject; needs plan_fingerprint",
-		},
+		"plan_fingerprint": schemaStr("From review_session_changes: write only that plan, fail without writing if it changed"),
+		"decisions":        schemaStrMap("action id -> update|merge|keep_existing|reject; needs plan_fingerprint"),
 	}
 }
 
 var sessionAnalysisSchema = buildSessionSchema("Raw session summary text to analyze", withReviewedPlan(map[string]any{
-	"dry_run": map[string]any{
-		"type":        "boolean",
-		"default":     true,
-		"description": "If true, only plan actions without saving the raw summary",
-	},
-	"save_raw": map[string]any{
-		"type":        "boolean",
-		"default":     false,
-		"description": "Persist the raw session summary when dry_run is false",
-	},
-	"auto_apply_low_risk": map[string]any{
-		"type":        "boolean",
-		"default":     false,
-		"description": "Auto-apply only low-risk actions such as near-exact updates; risky changes stay in review_required",
-	},
+	"dry_run":             schemaBool(true, "If true, only plan actions without saving the raw summary"),
+	"save_raw":            schemaBool(false, "Persist the raw session summary when dry_run is false"),
+	"auto_apply_low_risk": schemaBool(false, "Auto-apply only low-risk actions such as near-exact updates; risky changes stay in review_required"),
 }))
 
 func withReviewedPlan(props map[string]any) map[string]any {
@@ -191,67 +133,28 @@ func repoToolDefs() []tool {
 		{
 			Name:        "repo_list",
 			Description: "List files and folders under an allowlisted path",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"path": map[string]any{
-						"type":        "string",
-						"description": "Relative path to list (empty for root)",
-					},
-					"max_depth": map[string]any{
-						"type":        "integer",
-						"minimum":     0,
-						"description": "Maximum directory depth to traverse (0 = unlimited)",
-					},
-				},
-			},
+			InputSchema: schemaObject(map[string]any{
+				"path":      schemaStr("Relative path to list (empty for root)"),
+				"max_depth": map[string]any{"type": "integer", "minimum": 0, "description": "Maximum directory depth to traverse (0 = unlimited)"},
+			}),
 		},
 		{
 			Name:        "repo_read",
 			Description: "Read a file from the allowlisted paths",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"path": map[string]any{
-						"type":        "string",
-						"description": "Relative path to the file to read",
-					},
-					"offset": map[string]any{
-						"type":        "integer",
-						"minimum":     0,
-						"description": "Byte offset to start reading from (default: 0)",
-					},
-					"max_bytes": map[string]any{
-						"type":        "integer",
-						"minimum":     1,
-						"description": "Maximum number of bytes to read (default: 2MB)",
-					},
-				},
-				"required": []string{"path"},
-			},
+			InputSchema: schemaObject(map[string]any{
+				"path":      schemaStr("Relative path to the file to read"),
+				"offset":    map[string]any{"type": "integer", "minimum": 0, "description": "Byte offset to start reading from (default: 0)"},
+				"max_bytes": map[string]any{"type": "integer", "minimum": 1, "description": "Maximum number of bytes to read (default: 2MB)"},
+			}, "path"),
 		},
 		{
 			Name:        "repo_search",
 			Description: "Search for a query string in allowlisted paths",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"query": map[string]any{
-						"type":        "string",
-						"description": "Search query string",
-					},
-					"path": map[string]any{
-						"type":        "string",
-						"description": "Relative path to search within (empty for all allowed paths)",
-					},
-					"max_results": map[string]any{
-						"type":        "integer",
-						"minimum":     1,
-						"description": "Maximum number of search results to return (default: 200)",
-					},
-				},
-				"required": []string{"query"},
-			},
+			InputSchema: schemaObject(map[string]any{
+				"query":       schemaStr("Search query string"),
+				"path":        schemaStr("Relative path to search within (empty for all allowed paths)"),
+				"max_results": map[string]any{"type": "integer", "minimum": 1, "description": "Maximum number of search results to return (default: 200)"},
+			}, "query"),
 		},
 	}
 }
@@ -275,42 +178,18 @@ func ragToolDefs() []tool {
 		{
 			Name:        "semantic_search",
 			Description: "Hybrid search across indexed documents using semantic similarity, keyword matching, source-aware ranking, and trust metadata",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"query": map[string]any{
-						"type":        "string",
-						"description": "Natural language search query",
-					},
-					"source_type": map[string]any{
-						"type":        "string",
-						"description": "Optional source type filter: docs, adr, rfc, changelog, runbook, postmortem, ci_config, helm, terraform, k8s",
-					},
-					"debug": map[string]any{
-						"type":        "boolean",
-						"description": "Include score breakdown, applied filters, and ranking boosts in the response",
-						"default":     false,
-					},
-					"limit": map[string]any{
-						"type":        "integer",
-						"description": "Maximum number of results (default: 10)",
-						"default":     10,
-						"minimum":     1,
-						"maximum":     50,
-					},
-				},
-				"required": []string{"query"},
-			},
+			InputSchema: schemaObject(map[string]any{
+				"query":       schemaStr("Natural language search query"),
+				"source_type": schemaStr("Optional source type filter: docs, adr, rfc, changelog, runbook, postmortem, ci_config, helm, terraform, k8s"),
+				"debug":       schemaBool(false, "Include score breakdown, applied filters, and ranking boosts in the response"),
+				"limit":       schemaLimit(50, 10, "Maximum number of results (default: 10)"),
+			}, "query"),
 		},
 		{
 			Name:        "index_documents",
 			Description: "Re-index documents for RAG search",
-			InputSchema: map[string]any{
-				"type":       "object",
-				"properties": map[string]any{},
-			},
+			InputSchema: schemaObject(map[string]any{}),
 		},
-		// Memory tools
 	}
 }
 
@@ -344,59 +223,27 @@ func projectBankToolDefs() []tool {
 		{
 			Name:        "summarize_project_context",
 			Description: "Summarize recent decisions, runbooks, incidents, and related docs for a project context",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"context": map[string]any{"type": "string", "description": "Optional project or task context"},
-					"focus":   map[string]any{"type": "string", "description": "Optional focus query for narrowing the summary"},
-					"service": map[string]any{"type": "string", "description": "Optional service or component name"},
-					"limit":   map[string]any{"type": "integer", "minimum": 1, "maximum": 20, "default": 5},
-				},
-			},
+			InputSchema: schemaObject(map[string]any{
+				"context": schemaStr("Optional project or task context"),
+				"focus":   schemaStr("Optional focus query for narrowing the summary"),
+				"service": schemaStr("Optional service or component name"),
+				"limit":   schemaLimit(20, 5, ""),
+			}),
 		},
 		{
 			Name:        "project_bank_view",
 			Description: "Show a structured project bank view for canonical knowledge, decisions, runbooks, incidents, caveats, migrations, the review queue, or sediment candidates",
-			InputSchema: map[string]any{
-				"type": "object",
-				"properties": map[string]any{
-					"view": map[string]any{
-						"type":        "string",
-						"enum":        []string{"canonical_overview", "overview", "decisions", "runbooks", "incidents", "caveats", "migrations", "review_queue", "sediment_candidates"},
-						"default":     "canonical_overview",
-						"description": "Which project bank view to render",
-					},
-					"context": map[string]any{"type": "string", "description": "Optional project or task context"},
-					"service": map[string]any{"type": "string", "description": "Optional service or component filter"},
-					"status": map[string]any{
-						"type":        "string",
-						"description": "Optional lifecycle or status filter such as canonical, active, draft, outdated, superseded, or review_required",
-					},
-					"owner": map[string]any{
-						"type":        "string",
-						"description": "Optional owner filter for canonical or maintained knowledge",
-					},
-					"tags": map[string]any{
-						"type":        "array",
-						"items":       map[string]any{"type": "string"},
-						"description": "Optional tags that all returned items must contain",
-					},
-					"limit": map[string]any{
-						"type":        "integer",
-						"minimum":     1,
-						"maximum":     50,
-						"default":     10,
-						"description": "Maximum number of items per section",
-					},
-					"format": map[string]any{
-						"type":        "string",
-						"enum":        []string{"text", "json"},
-						"default":     "text",
-						"description": "Return a human-readable report or structured JSON",
-					},
-				},
-			},
+			InputSchema: schemaObject(map[string]any{
+				"view": schemaEnum("Which project bank view to render", "canonical_overview",
+					"canonical_overview", "overview", "decisions", "runbooks", "incidents", "caveats", "migrations", "review_queue", "sediment_candidates"),
+				"context": schemaStr("Optional project or task context"),
+				"service": schemaStr("Optional service or component filter"),
+				"status":  schemaStr("Optional lifecycle or status filter such as canonical, active, draft, outdated, superseded, or review_required"),
+				"owner":   schemaStr("Optional owner filter for canonical or maintained knowledge"),
+				"tags":    schemaStrList("Optional tags that all returned items must contain"),
+				"limit":   schemaLimit(50, 10, "Maximum number of items per section"),
+				"format":  schemaFormat("Return a human-readable report or structured JSON"),
+			}),
 		},
-		// Temporal knowledge tools.
 	}
 }
