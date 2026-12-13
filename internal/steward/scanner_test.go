@@ -107,9 +107,9 @@ func TestHasContradictionSignals_DualEncoding(t *testing.T) {
 		t.Fatal("prose keywords must no longer flag a contradiction (T105)")
 	}
 
-	// The same pair once one side is explicitly retired: MarkOutdated writes
-	// the field the surviving signal reads, so a genuine supersession still
-	// surfaces.
+	// The same pair once one side carries lifecycle_status=outdated without
+	// being archived. (MarkOutdated also archives, so via the full scan its
+	// output never gets here — T192.)
 	retired := *other
 	retired.Metadata = map[string]string{"lifecycle_status": "outdated"}
 	if !hasContradictionSignals(superseding, &retired) {

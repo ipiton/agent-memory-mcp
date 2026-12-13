@@ -82,7 +82,7 @@ func TestRetrievalEvalGenerated(t *testing.T) {
 	t.Logf("corpus=%s fusion=%s k=%d max_chunks_per_doc=%d HitRateAtK@%d=%.4f MRR=%.4f (N=%d)", corpusName, fusion, rrfK, maxPerDoc, cfg.K, metrics.HitRateAtK, metrics.MRR, metrics.TotalQueries)
 	misses := 0
 	for _, r := range results {
-		if !r.Hit {
+		if !r.Hit && !r.Query.Negative() {
 			misses++
 			if misses <= 10 {
 				t.Logf("  MISS id=%s q=%.80q top=%v", r.Query.ID, r.Query.Question, r.TopK)

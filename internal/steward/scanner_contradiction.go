@@ -56,12 +56,15 @@ func scanSemanticConflicts(memories []*memory.Memory, policy Policy, result *Sca
 			for j := i + 1; j < len(g.members) && pairs < maxPairsPerGroup; j++ {
 				a, b := g.members[i], g.members[j]
 
-				sim := scoring.CosineSimilarity(a.Embedding, b.Embedding)
-				if sim < similarityThreshold {
+				// T192: signals before cosine. Both gates are pure and only the
+				// pair that passes both reaches pairs++, so the order changes
+				// cost, not findings (TestScanSemanticConflicts_SignalsFirstEquivalent).
+				if !hasContradictionSignals(a, b) {
 					continue
 				}
 
-				if !hasContradictionSignals(a, b) {
+				sim := scoring.CosineSimilarity(a.Embedding, b.Embedding)
+				if sim < similarityThreshold {
 					continue
 				}
 
@@ -171,8 +174,9 @@ func hasContradictionSignals(a, b *memory.Memory) bool {
 	//
 	// What remains are the four signals above, all grounded in explicit fields
 	// (lifecycle status, SupersededBy/Replaces, validity windows) rather than
-	// in prose. A genuine supersession reaches them: MarkOutdated writes the
-	// status the first signal reads.
+	// in prose. T192: they do not see a supersession made by MarkOutdated — it
+	// also sets archived=true, and loadActiveMemories drops archived records,
+	// so the retired side never reaches this scanner.
 	return false
 }
 

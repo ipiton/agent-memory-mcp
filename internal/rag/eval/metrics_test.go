@@ -122,9 +122,9 @@ func TestMRR_AllNoHit(t *testing.T) {
 
 func TestAggregateMetrics_PerType(t *testing.T) {
 	queries := []QAQuery{
-		{ID: "s1", Type: "simple"},
-		{ID: "s2", Type: "simple"},
-		{ID: "m1", Type: "multi-hop"},
+		{ID: "s1", Type: "simple", ExpectedDocIDs: []string{"a.md"}},
+		{ID: "s2", Type: "simple", ExpectedDocIDs: []string{"b.md"}},
+		{ID: "m1", Type: "multi-hop", ExpectedDocIDs: []string{"c.md"}},
 	}
 	results := []QAResult{
 		{Query: queries[0], Hit: true, FirstHit: 0},
@@ -186,5 +186,90 @@ func TestAggregateMetrics_Empty(t *testing.T) {
 	}
 	if len(m.PerType) != 0 {
 		t.Fatalf("PerType size = %d, want 0", len(m.PerType))
+	}
+}
+
+func TestFuseRRF(t *testing.T) {
+	// b is second then first, so it overtakes a (first then last).
+	got := FuseRRF([]string{"a", "b", "c"}, []string{"b", "c", "a"}, 60)
+	want := []string{"b", "a", "c"}
+	if len(got) != len(want) {
+		t.Fatalf("FuseRRF = %v, want %v", got, want)
+	}
+	for i := range want {
+		if got[i] != want[i] {
+			t.Fatalf("FuseRRF = %v, want %v", got, want)
+		}
+	}
+	// A reversed second list ties the outer pair; ties keep the first list's order.
+	tied := FuseRRF([]string{"x", "y"}, []string{"y", "x"}, 60)
+	if tied[0] != "x" || tied[1] != "y" {
+		t.Fatalf("FuseRRF tie = %v, want [x y]", tied)
+	}
+}
+
+func TestPairedBootstrap(t *testing.T) {
+	ref := []float64{1, 0.5, 0, 1}
+	if d := PairedBootstrap(ref, ref, 500, 1); d != (MetricDelta{}) {
+		t.Fatalf("identical arms delta = %+v, want zero", d)
+	}
+	arm := []float64{1, 1, 0.5, 1}
+	d := PairedBootstrap(ref, arm, 500, 1)
+	if !floatEquals(d.Mean, 0.25, 1e-9) || d.Low < 0 || d.High > 0.5 || d.Low > d.Mean || d.High < d.Mean {
+		t.Fatalf("delta = %+v", d)
+	}
+	if again := PairedBootstrap(ref, arm, 500, 1); again != d {
+		t.Fatalf("same seed gave %+v then %+v", d, again)
+	}
+	if d := PairedBootstrap(ref, arm[:2], 500, 1); d != (MetricDelta{}) {
+		t.Fatalf("mismatched lengths delta = %+v, want zero", d)
+	}
+}
+
+func TestAggregateMetrics_NegativesStayOutOfHitMetrics(t *testing.T) {
+	pos := QAQuery{ID: "p1", Type: "simple", ExpectedDocIDs: []string{"a.md"}}
+	pos2 := QAQuery{ID: "p2", Type: "simple", ExpectedDocIDs: []string{"b.md"}}
+	neg := QAQuery{ID: "n1", Type: "decoy"}
+	neg2 := QAQuery{ID: "n2", Type: "off-domain", ExpectedDocIDs: []string{}}
+	results := []QAResult{
+		{Query: pos, Hit: true, FirstHit: 0, TopK: []string{"a.md"}, TopSemantic: 0.8},
+		{Query: pos2, Hit: true, FirstHit: 1, TopK: []string{"c.md", "b.md"}, TopSemantic: 0.3},
+		{Query: neg, FirstHit: -1, TopK: []string{"a.md"}, TopSemantic: 0.5},
+		{Query: neg2, FirstHit: -1},
+	}
+	m := AggregateMetrics(nil, results, 5)
+	if m.TotalQueries != 2 || !floatEquals(m.HitRateAtK, 1, 1e-9) || !floatEquals(m.MRR, 0.75, 1e-9) {
+		t.Fatalf("positive metrics = %+v, want N=2 hit=1 mrr=0.75", m)
+	}
+	if _, ok := m.PerType["decoy"]; ok {
+		t.Fatal("negative type leaked into PerType")
+	}
+	n := m.Negatives
+	if n == nil || n.Count != 2 {
+		t.Fatalf("Negatives = %+v, want Count=2", n)
+	}
+	if !floatEquals(n.SilentRate, 0.5, 1e-9) || !floatEquals(n.AboveNoiseFloorRate, 0.5, 1e-9) {
+		t.Fatalf("silent=%f above_floor=%f, want 0.5/0.5", n.SilentRate, n.AboveNoiseFloorRate)
+	}
+	if n.TopSemantic != (ScoreSummary{Min: 0, Median: 0.25, Max: 0.5}) {
+		t.Fatalf("negative TopSemantic = %+v", n.TopSemantic)
+	}
+	if n.PositiveTopSemantic != (ScoreSummary{Min: 0.3, Median: 0.55, Max: 0.8}) {
+		t.Fatalf("positive TopSemantic = %+v", n.PositiveTopSemantic)
+	}
+	if len(n.Sweep) != len(SweepThresholds) {
+		t.Fatalf("sweep len = %d", len(n.Sweep))
+	}
+	cut := CutAt(results[:2], results[2:], 0.4)
+	if !floatEquals(cut.NegativesSilenced, 0.5, 1e-9) || !floatEquals(cut.PositiveHitsLost, 0.5, 1e-9) {
+		t.Fatalf("CutAt(0.4) = %+v, want 0.5/0.5", cut)
+	}
+}
+
+func TestAggregateMetrics_NoNegativesLeavesBaselineShape(t *testing.T) {
+	q := QAQuery{ID: "p1", Type: "simple", ExpectedDocIDs: []string{"a.md"}}
+	m := AggregateMetrics(nil, []QAResult{{Query: q, Hit: true, FirstHit: 0}}, 5)
+	if m.Negatives != nil {
+		t.Fatalf("Negatives = %+v, want nil without negative queries", m.Negatives)
 	}
 }

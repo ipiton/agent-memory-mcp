@@ -275,5 +275,71 @@
     "expected_doc_ids": [
       "registers/site-equipment.md"
     ]
+  },
+  {
+    "id": "decoy-1",
+    "type": "decoy",
+    "question": "Which ADR decided to adopt GraphQL for the public API?",
+    "expected_doc_ids": []
+  },
+  {
+    "id": "decoy-2",
+    "type": "decoy",
+    "question": "How do I restore the PostgreSQL database from a point-in-time backup?",
+    "expected_doc_ids": []
+  },
+  {
+    "id": "decoy-3",
+    "type": "decoy",
+    "question": "What caused the July 2025 DNS outage on the CDN and how was it fixed?",
+    "expected_doc_ids": []
+  },
+  {
+    "id": "decoy-4",
+    "type": "decoy",
+    "question": "What is the notice period for Hawthorne Catering?",
+    "expected_doc_ids": []
+  },
+  {
+    "id": "decoy-5",
+    "type": "decoy",
+    "question": "How do we release the iOS mobile app to the App Store?",
+    "expected_doc_ids": []
+  },
+  {
+    "id": "decoy-6",
+    "type": "decoy",
+    "question": "Runbook for a full region disaster recovery failover",
+    "expected_doc_ids": []
+  },
+  {
+    "id": "off-domain-1",
+    "type": "off-domain",
+    "question": "What is a good recipe for sourdough bread?",
+    "expected_doc_ids": []
+  },
+  {
+    "id": "off-domain-2",
+    "type": "off-domain",
+    "question": "Who won the 1998 FIFA World Cup final?",
+    "expected_doc_ids": []
+  },
+  {
+    "id": "off-domain-3",
+    "type": "off-domain",
+    "question": "How many moons does Jupiter have?",
+    "expected_doc_ids": []
+  },
+  {
+    "id": "off-domain-4",
+    "type": "off-domain",
+    "question": "Best hiking trails in the Swiss Alps in autumn",
+    "expected_doc_ids": []
+  },
+  {
+    "id": "off-domain-5",
+    "type": "off-domain",
+    "question": "How do I conjugate irregular French verbs in the subjunctive?",
+    "expected_doc_ids": []
   }
 ]

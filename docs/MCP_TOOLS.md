@@ -53,6 +53,7 @@ The catalog comes first; JSON examples for the most common tools follow it.
 | `review_session_changes` | Render the explainable review report for a finished session without forcing writes |
 | `accept_session_changes` | Persist the raw summary and auto-apply only low-risk consolidation actions |
 | `resolve_review_item` | Resolve a pending review queue item so it disappears from the active inbox while keeping an audit trail |
+| `resolve_review_queue` | Bulk-resolve pending review queue items by explicit `ids` or by filters (`context`, `service`, `tags`, `kind`, `created_before`), up to `limit` (default 20, max 100) per call; `dry_run` lists the matched IDs without changing them |
 | `search_runbooks` | Search runbook memories plus indexed runbook docs |
 | `recall_similar_incidents` | Recall similar incidents from memory and indexed postmortems |
 | `end_task` | Consolidate memory for an archived task slug: outdate working/procedural entries, route high-importance ones to the review queue |
@@ -61,6 +62,7 @@ The catalog comes first; JSON examples for the most common tools follow it.
 | `promote_sediment` | Promote a memory to a higher sediment layer (surface → episodic → semantic → character). See `docs/SEDIMENTATION.md` |
 | `demote_sediment` | Demote a memory one sediment layer down |
 | `sediment_cycle` | Run the sediment transition cycle — auto-applies trivial promotions, routes non-trivial ones to the review queue |
+| `recount_references` | Backfill `referenced_by_count` metadata from existing `avoided_dead_end_id` and `superseded_by` edges; idempotent, `dry_run` reports the counts that would change. Feeds the semantic → character "by refs" sediment promotion rule |
 | `summarize_project_context` | Summarize recent decisions, runbooks, incidents, and related docs |
 | `project_bank_view` | Show a structured project bank view for canonical knowledge, decisions, runbooks, incidents, caveats, migrations, the review queue, or sediment promotion candidates |
 
