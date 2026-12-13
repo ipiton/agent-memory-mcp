@@ -183,58 +183,22 @@ func (sw *Sweeper) lockSlug(slug string) func() {
 	return mu.Unlock
 }
 
-// Option customizes Sweeper construction.
-type Option func(*Sweeper)
-
-// WithLogger sets a custom logger. Default: zap.NewNop().
-func WithLogger(l *zap.Logger) Option {
-	return func(sw *Sweeper) {
-		if l != nil {
-			sw.logger = l
-		}
-	}
-}
-
-// WithClock injects a time source. Default: time.Now.
-func WithClock(now func() time.Time) Option {
-	return func(sw *Sweeper) {
-		if now != nil {
-			sw.now = now
-		}
-	}
-}
-
-// WithFS injects stat and readdir functions for testing. Both must be non-nil
-// for the override to take effect.
-func WithFS(stat func(string) (os.FileInfo, error), readDir func(string) ([]os.DirEntry, error)) Option {
-	return func(sw *Sweeper) {
-		if stat != nil && readDir != nil {
-			sw.statFS = stat
-			sw.readDirFS = readDir
-		}
-	}
-}
-
 // NewSweeper constructs a Sweeper against the given memory.Store.
-func NewSweeper(store *memory.Store, opts ...Option) *Sweeper {
-	return newSweeperFromAPI(store, opts...)
+func NewSweeper(store *memory.Store) *Sweeper {
+	return newSweeperFromAPI(store)
 }
 
 // newSweeperFromAPI is the internal constructor that accepts the narrow
 // storeAPI interface. Tests use it to inject failing/fake stores; production
 // callers use NewSweeper which passes *memory.Store.
-func newSweeperFromAPI(store storeAPI, opts ...Option) *Sweeper {
-	sw := &Sweeper{
+func newSweeperFromAPI(store storeAPI) *Sweeper {
+	return &Sweeper{
 		store:     store,
 		logger:    zap.NewNop(),
 		now:       time.Now,
 		statFS:    statNoSymlink,
 		readDirFS: os.ReadDir,
 	}
-	for _, opt := range opts {
-		opt(sw)
-	}
-	return sw
 }
 
 // SweepArchive enumerates all slugs under cfg.Roots and processes each one.

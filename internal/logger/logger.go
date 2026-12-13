@@ -76,14 +76,6 @@ func (fl *FileLogger) Error(msg string, fields ...zap.Field) {
 	fl.Logger.Error(msg, fields...)
 }
 
-// Debug logs a message at debug level.
-func (fl *FileLogger) Debug(msg string, fields ...zap.Field) {
-	if fl == nil || fl.Logger == nil {
-		return
-	}
-	fl.Logger.Debug(msg, fields...)
-}
-
 // Close syncs and closes the logger.
 func (fl *FileLogger) Close() error {
 	if fl == nil || fl.Logger == nil {

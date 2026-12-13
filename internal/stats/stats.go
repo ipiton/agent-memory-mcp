@@ -92,16 +92,6 @@ func (s *Logger) Log(event Event) {
 	_, _ = s.file.Write(append(data, '\n'))
 }
 
-// Close closes the underlying stats file.
-func (s *Logger) Close() error {
-	if s == nil || s.file == nil {
-		return nil
-	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return s.file.Close()
-}
-
 func trimError(value string) string {
 	value = strings.TrimSpace(value)
 	return textfmt.TruncateSuffix(value, maxErrorLength, "...")

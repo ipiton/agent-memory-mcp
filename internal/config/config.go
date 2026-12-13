@@ -949,15 +949,6 @@ func splitCSV(raw string) []string {
 	return out
 }
 
-// EnvOrDefault returns the value of an environment variable, or fallback if empty.
-func EnvOrDefault(key, fallback string) string {
-	val := strings.TrimSpace(os.Getenv(key))
-	if val == "" {
-		return fallback
-	}
-	return val
-}
-
 // envScan reads typed environment variables and records a parse error for
 // every variable that is SET but unparseable, so a typo like MCP_HTTP_PORT=8O80
 // fails config load (fail-fast) instead of silently falling back to the default
@@ -1077,16 +1068,6 @@ func (s *envScan) err() error {
 	return fmt.Errorf("invalid environment configuration: %w", errors.Join(s.errs...))
 }
 
-// EnvInt returns an environment variable parsed as int, or fallback on error.
-func EnvInt(key string, fallback int) int {
-	return (&envScan{}).Int(key, fallback)
-}
-
-// EnvInt64 returns an environment variable parsed as int64, or fallback on error.
-func EnvInt64(key string, fallback int64) int64 {
-	return (&envScan{}).Int64(key, fallback)
-}
-
 func normalizeOutputMode(value string) string {
 	val := strings.TrimSpace(strings.ToLower(value))
 	switch val {
@@ -1138,16 +1119,6 @@ func normalizeEmbeddingMode(value string) string {
 	default:
 		return "auto"
 	}
-}
-
-// EnvBool returns an environment variable parsed as bool, or fallback on error.
-func EnvBool(key string, fallback bool) bool {
-	return (&envScan{}).Bool(key, fallback)
-}
-
-// EnvFloat returns an environment variable parsed as float64, or fallback on error.
-func EnvFloat(key string, fallback float64) float64 {
-	return (&envScan{}).Float(key, fallback)
 }
 
 // resolveStewardEnabled determines if steward should be enabled.
