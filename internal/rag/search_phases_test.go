@@ -2,25 +2,33 @@ package rag
 
 import (
 	"context"
+	"math"
 	"testing"
+	"time"
 
+	"github.com/ipiton/agent-memory-mcp/internal/embedder"
 	"go.uber.org/zap"
 	"go.uber.org/zap/zapcore"
 	"go.uber.org/zap/zaptest/observer"
 )
 
+type measuredQuery struct{ embedder.Service }
+
+func (m measuredQuery) EmbedQueryDetailed(ctx context.Context, text string) (*embedder.EmbeddingResult, error) {
+	// Ensure a measurable interval even on a coarse Windows clock.
+	time.Sleep(2 * time.Millisecond)
+	return m.Service.EmbedQueryDetailed(ctx, text)
+}
+
 // T178: the time of a search has to be split by phase, in the debug answer and
 // in the log, or a slow search cannot be attributed to anything.
 func TestSearchReportsPhaseTimes(t *testing.T) {
-	server := newTestEmbeddingServer(t)
-	e := newKeywordOnlyEngine(t, testEmbedderAt(t, server.URL), false)
-	if err := e.IndexDocuments(context.Background()); err != nil {
-		t.Fatalf("IndexDocuments: %v", err)
-	}
+	e := semanticContextEngine(t)
+	e.vecService.config.Embedder = measuredQuery{e.vecService.config.Embedder}
 	core, logs := observer.New(zapcore.InfoLevel)
 	e.vecService.logger = zap.New(core)
 
-	response, err := e.vecService.search(context.Background(), searchQuery{Query: "rollback ingress", Limit: 5, Debug: true})
+	response, err := e.vecService.search(context.Background(), searchQuery{Query: "decision", Limit: 5, Debug: true})
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}
@@ -32,7 +40,8 @@ func TestSearchReportsPhaseTimes(t *testing.T) {
 		t.Errorf("embed_ms = %v, want > 0 — the query went to the embedder", p.EmbedMs)
 	}
 	sum := p.RefreshMs + p.EmbedMs + p.VectorLoadMs + p.VectorRankMs + p.VectorContentMs + p.KeywordMs + p.FusionMs + p.RerankMs
-	if p.TotalMs <= 0 || sum > p.TotalMs {
+	// Compare at the reported microsecond precision to avoid float addition noise.
+	if p.TotalMs <= 0 || math.Round(sum*1000) > math.Round(p.TotalMs*1000) {
 		t.Errorf("phases sum to %.3f ms, total %.3f ms — the parts cannot exceed the whole", sum, p.TotalMs)
 	}
 
@@ -45,7 +54,7 @@ func TestSearchReportsPhaseTimes(t *testing.T) {
 	}
 
 	// Without debug=true the answer stays as it was, the log line does not.
-	response, err = e.vecService.search(context.Background(), searchQuery{Query: "rollback ingress", Limit: 5})
+	response, err = e.vecService.search(context.Background(), searchQuery{Query: "decision", Limit: 5})
 	if err != nil {
 		t.Fatalf("search: %v", err)
 	}
