@@ -10,7 +10,7 @@ import (
 	"time"
 )
 
-const testLauncher = "cd '/tmp/project' && exec '/usr/local/bin/agent-memory-mcp'"
+var testLauncher = launchSpec{shellLauncher, []string{"-lc", "cd '/tmp/project' && exec '/usr/local/bin/agent-memory-mcp'"}}
 
 // foreignConfig is a config that already holds someone else's server and keys
 // we do not own, in each target's format.
@@ -387,4 +387,31 @@ func assertForeignKept(t *testing.T, target agentTarget, original string, writte
 func jsonEqual(a, b []byte) bool {
 	var ca, cb bytes.Buffer
 	return json.Compact(&ca, a) == nil && json.Compact(&cb, b) == nil && ca.String() == cb.String()
+}
+
+func TestSetupClaudeWindowsProfile(t *testing.T) {
+	home := t.TempDir()
+	dir := filepath.Join(home, "custom claude")
+	t.Setenv("CLAUDE_CONFIG_DIR", dir)
+	for _, target := range agentTargets {
+		if target.Name != "claude-code" {
+			continue
+		}
+		res, err := setupAgent(target, home, "windows", testSetupOpts(true, false))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if res.Path != filepath.Join(dir, ".claude.json") {
+			t.Fatalf("unexpected profile: %s", res.Path)
+		}
+		if _, err := os.Stat(filepath.Join(home, ".claude.json")); !os.IsNotExist(err) {
+			t.Fatal("default profile touched")
+		}
+		t.Setenv("CLAUDE_CONFIG_DIR", "relative")
+		if _, err := setupAgent(target, home, "windows", testSetupOpts(true, false)); err == nil {
+			t.Fatal("accepted relative profile")
+		}
+		return
+	}
+	t.Fatal("missing claude-code target")
 }

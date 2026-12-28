@@ -1,12 +1,15 @@
 package main
 
 import (
+	"bytes"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
+	"time"
 )
 
 // runSetup automatically configures Claude Code hooks in ~/.claude/settings.json.
@@ -28,7 +31,13 @@ func runSetup(args []string) error {
 	if err != nil {
 		return err
 	}
-	hooks := buildHooksConfig(*command)
+	hooks, err := buildHooksConfig(*command)
+	if err != nil {
+		return err
+	}
+	if runtime.GOOS == "windows" {
+		*command = hooks["SessionStart"][0].Hooks[0].Command
+	}
 
 	existing, err := readJSONFile(settingsPath)
 	if err != nil && !os.IsNotExist(err) {
@@ -38,12 +47,25 @@ func runSetup(args []string) error {
 		existing = make(map[string]any)
 	}
 
+	if raw, ok := existing["hooks"]; ok {
+		groups, ok := raw.(map[string]any)
+		if !ok {
+			return fmt.Errorf("hooks must be an object")
+		}
+		for event := range hooks {
+			if raw, ok := groups[event]; ok {
+				if _, ok := raw.([]any); !ok {
+					return fmt.Errorf("hooks.%s must be an array", event)
+				}
+			}
+		}
+	}
 	if !*force && hooksAlreadyConfigured(existing, *command) {
 		fmt.Fprintf(os.Stderr, "Hooks already configured in %s — skipping. Use --force to overwrite.\n", settingsPath)
 		return nil
 	}
 
-	mergeHooks(existing, hooks)
+	mergeHooks(existing, hooks, *command)
 
 	data, err := json.MarshalIndent(existing, "", "  ")
 	if err != nil {
@@ -56,10 +78,20 @@ func runSetup(args []string) error {
 		return nil
 	}
 
-	if err := os.MkdirAll(filepath.Dir(settingsPath), 0755); err != nil {
-		return fmt.Errorf("creating directory: %w", err)
+	mode := os.FileMode(0600)
+	if info, statErr := os.Stat(settingsPath); statErr == nil {
+		mode = info.Mode().Perm()
+		original, err := os.ReadFile(settingsPath)
+		if err != nil {
+			return err
+		}
+		if _, err = backupConfig(settingsPath, original, mode, time.Now()); err != nil {
+			return err
+		}
+	} else if !os.IsNotExist(statErr) {
+		return statErr
 	}
-	if err := os.WriteFile(settingsPath, append(data, '\n'), 0644); err != nil {
+	if err := writeFileAtomic(settingsPath, append(data, '\n'), mode); err != nil {
 		return fmt.Errorf("writing %s: %w", settingsPath, err)
 	}
 
@@ -68,6 +100,14 @@ func runSetup(args []string) error {
 }
 
 func claudeSettingsPath() (string, error) {
+	if runtime.GOOS == "windows" {
+		if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
+			if !filepath.IsAbs(dir) {
+				return "", fmt.Errorf("CLAUDE_CONFIG_DIR must be absolute")
+			}
+			return filepath.Join(dir, "settings.json"), nil
+		}
+	}
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return "", fmt.Errorf("cannot determine home directory: %w", err)
@@ -81,7 +121,7 @@ func readJSONFile(path string) (map[string]any, error) {
 		return nil, err
 	}
 	var result map[string]any
-	if err := json.Unmarshal(data, &result); err != nil {
+	if err := json.Unmarshal(bytes.TrimPrefix(data, []byte("\xef\xbb\xbf")), &result); err != nil {
 		return nil, fmt.Errorf("parse %s: %w", path, err)
 	}
 	return result, nil
@@ -111,6 +151,15 @@ func hooksAlreadyConfigured(settings map[string]any, currentCommand string) bool
 				ours, current := isOurHookCommand(cmd, currentCommand)
 				if ours {
 					// Hook exists but points to a different binary — needs update.
+					if runtime.GOOS == "windows" {
+						args, _ := m["args"].([]any)
+						// Keep custom flags, but do not mistake a different action
+						// at the same executable path for the requested hook.
+						expected := nativeHooks(currentCommand)[event][0].Hooks[0].Args[0]
+						if len(args) == 0 || args[0] != expected {
+							return false
+						}
+					}
 					if !current {
 						return false
 					}
@@ -125,21 +174,25 @@ func hooksAlreadyConfigured(settings map[string]any, currentCommand string) bool
 	return true
 }
 
-func mergeHooks(settings map[string]any, hooks map[string][]hookGroup) {
+func mergeHooks(settings map[string]any, hooks map[string][]hookGroup, current string) {
 	existing, _ := settings["hooks"].(map[string]any)
 	if existing == nil {
 		existing = make(map[string]any)
 	}
 
 	for event, groups := range hooks {
-		merged := withoutOurHooks(existing[event])
+		merged := withoutOurHooks(existing[event], current)
 		for _, group := range groups {
 			inner := make([]any, len(group.Hooks))
 			for i, e := range group.Hooks {
-				inner[i] = map[string]any{
+				entry := map[string]any{
 					"type":    e.Type,
 					"command": e.Command,
 				}
+				if len(e.Args) > 0 {
+					entry["args"] = e.Args
+				}
+				inner[i] = entry
 			}
 			merged = append(merged, map[string]any{"hooks": inner})
 		}
@@ -151,7 +204,7 @@ func mergeHooks(settings map[string]any, hooks map[string][]hookGroup) {
 
 // withoutOurHooks returns an event's entries minus this binary's hooks, flat ones
 // from an older setup included. Everything else in the event stays as it was.
-func withoutOurHooks(entries any) []any {
+func withoutOurHooks(entries any, current string) []any {
 	arr, _ := entries.([]any)
 	kept := make([]any, 0, len(arr))
 	for _, entry := range arr {
@@ -161,7 +214,7 @@ func withoutOurHooks(entries any) []any {
 			continue
 		}
 		if cmd, ok := group["command"].(string); ok {
-			if ours, _ := isOurHookCommand(cmd, ""); !ours {
+			if ours, _ := isOurHookCommand(cmd, current); !ours {
 				kept = append(kept, entry)
 			}
 			continue
@@ -175,7 +228,7 @@ func withoutOurHooks(entries any) []any {
 		for _, hook := range inner {
 			m, _ := hook.(map[string]any)
 			cmd, _ := m["command"].(string)
-			if ours, _ := isOurHookCommand(cmd, ""); !ours {
+			if ours, _ := isOurHookCommand(cmd, current); !ours {
 				rest = append(rest, hook)
 			}
 		}
@@ -195,7 +248,19 @@ func withoutOurHooks(entries any) []any {
 // Strict basename match avoids false positives like "agent-memory-mcp-old"
 // or "/path/to/something-else/agent-memory-mcp" buried mid-string.
 func isOurHookCommand(cmd, currentCommand string) (ours bool, current bool) {
+	if runtime.GOOS == "windows" {
+		// Exec-form hooks store the entire path in command, including spaces.
+		if currentCommand != "" && strings.EqualFold(cmd, currentCommand) {
+			return true, true
+		}
+		if (filepath.IsAbs(cmd) || strings.EqualFold(cmd, "agent-memory-mcp.exe")) && strings.EqualFold(filepath.Base(cmd), "agent-memory-mcp.exe") {
+			return true, false
+		}
+	}
 	bin := hookCommandBinary(cmd)
+	if runtime.GOOS == "windows" && strings.EqualFold(filepath.Base(bin), "agent-memory-mcp.exe") {
+		return true, false
+	}
 	if filepath.Base(bin) != "agent-memory-mcp" {
 		return false, false
 	}
@@ -209,8 +274,21 @@ func isOurHookCommand(cmd, currentCommand string) (ours bool, current bool) {
 func hookCommandBinary(cmd string) string {
 	cmd = strings.TrimSpace(cmd)
 	if rest, ok := strings.CutPrefix(cmd, "'"); ok {
-		if end := strings.IndexByte(rest, '\''); end >= 0 {
-			return rest[:end]
+		// shellQuote encodes an apostrophe by closing the single-quoted
+		// segment, appending a double-quoted apostrophe and reopening it.
+		var bin strings.Builder
+		for {
+			part, tail, closed := strings.Cut(rest, "'")
+			if !closed {
+				return ""
+			}
+			bin.WriteString(part)
+			var escaped bool
+			rest, escaped = strings.CutPrefix(tail, `"'"'`)
+			if !escaped {
+				return bin.String()
+			}
+			bin.WriteByte('\'')
 		}
 	}
 	parts := strings.Fields(cmd)

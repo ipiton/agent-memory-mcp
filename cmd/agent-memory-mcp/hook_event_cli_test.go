@@ -146,13 +146,16 @@ func TestResolveSessionInputKeepsTheTextContract(t *testing.T) {
 // The generated configuration is the contract most users get; it must not hand
 // them the shape that stored 1102 event objects.
 func TestGeneratedHooksConfigUsesTheEventContract(t *testing.T) {
-	cfg := buildHooksConfig("/usr/local/bin/agent-memory-mcp")
+	cfg, err := buildHooksConfig("/usr/local/bin/agent-memory-mcp")
+	if err != nil {
+		t.Fatal(err)
+	}
 	for _, hook := range []string{"SessionEnd", "PreCompact"} {
 		entries := cfg[hook]
 		if len(entries) != 1 {
 			t.Fatalf("%s: %d entries, want 1", hook, len(entries))
 		}
-		command := entries[0].Hooks[0].Command
+		command := entries[0].Hooks[0].Command + " " + strings.Join(entries[0].Hooks[0].Args, " ")
 		if !strings.Contains(command, "--hook-event") {
 			t.Errorf("%s command = %q, want --hook-event", hook, command)
 		}

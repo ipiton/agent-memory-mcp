@@ -302,6 +302,16 @@ Run this from the repository the agent should remember:
 | VS Code | `agent-memory-mcp setup vscode --yes` | user `mcp.json` |
 | Windsurf | `agent-memory-mcp setup windsurf --yes` | `~/.codeium/windsurf/mcp_config.json` |
 
+### Windows
+
+Use the native `agent-memory-mcp.exe` from its permanent location. All seven targets above launch that executable directly with two arguments, `serve-stdio` and the absolute project directory. The server changes to that directory, sets the project root and forces stdio even when the inherited HTTP mode is different. No shell is needed. Supply a path to an executable for `--command`. A script or a command with extra arguments is not an executable path.
+
+The home directory is `%USERPROFILE%`. For Claude Code, an absolute `CLAUDE_CONFIG_DIR` moves the MCP entry to `.claude.json` in that directory. VS Code uses `%APPDATA%\Code\User\mcp.json` for the default profile. Codex uses `%CODEX_HOME%\config.toml` when that variable points to an absolute directory. Use `--force` only after reviewing a conflict, including an old shell launcher. For a manually managed file with comments that cannot be edited safely, use the generated entry or configure it in the client.
+
+Bare `setup` writes Claude Code hooks. Preview with `setup --dry-run` first. The destination is `%USERPROFILE%\.claude\settings.json` or `settings.json` under an absolute `CLAUDE_CONFIG_DIR`. The client must support [exec-form command hooks](https://code.claude.com/docs/en/hooks#exec-form-and-shell-form). The `args` array keeps paths with spaces intact. Only the generated commands `context-inject --compile-after` and `auto-capture --compile-after --hook-event` request a subsequent `compile --detach` in the same event, subject to the existing opt-in and pending-work checks. Review the settings in Claude Code before use.
+
+### Preview on Unix
+
 Without `--yes` the command is a dry run and prints the entry it would add:
 
 ```text
