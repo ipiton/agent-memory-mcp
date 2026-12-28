@@ -354,11 +354,12 @@ func runAutoCapture(args []string) error {
 		sessionSummary.Metadata[memory.MetadataAgentSessionID] = sid
 	}
 
-	// Note: LastInContext only matches session-checkpoint records, so in the
-	// auto-capture path this effectively guards only the "empty" case. If we
-	// want to dedup auto-capture summaries too, extend LastInContext with a
-	// recordKind parameter.
-	dedup, err := hooks.Check(context.Background(), store, sessionSummary, dedupConfigFrom(cfg))
+	// Only checkpoints participate in LastInContext. A checkpoint cannot
+	// replace a pending summary, even for an identical transcript. Keep the
+	// length and noise checks and let sessionclose fold repeated summaries.
+	filter := dedupConfigFrom(cfg)
+	filter.Threshold = 0
+	dedup, err := hooks.Check(context.Background(), store, sessionSummary, filter)
 	if err != nil {
 		fmt.Fprintf(os.Stderr, "dedup check failed: %v (saving anyway)\n", err)
 	} else if dedup.Skip {

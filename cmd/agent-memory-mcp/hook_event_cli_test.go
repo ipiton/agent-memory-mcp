@@ -2,6 +2,8 @@ package main
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -157,5 +159,62 @@ func TestGeneratedHooksConfigUsesTheEventContract(t *testing.T) {
 		if strings.Contains(command, "--stdin") {
 			t.Errorf("%s command still passes --stdin: %q", hook, command)
 		}
+	}
+}
+
+func TestSessionEndAfterPreCompact(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("MCP_DATA_PATH", dir)
+	t.Setenv("MCP_MEMORY_DB_PATH", filepath.Join(dir, "test.db"))
+	t.Setenv("MCP_CHECKPOINT_DEDUP_DISABLED", "false")
+	t.Setenv("MCP_CHECKPOINT_DEDUP_MIN_CHARS", "100")
+	t.Setenv("MCP_CHECKPOINT_DEDUP_THRESHOLD", "0.9")
+	t.Setenv("MCP_COMPILE_BACKGROUND", "false")
+	t.Setenv("MCP_EMBEDDING_MODE", "local-only")
+	server := httptest.NewServer(http.NotFoundHandler())
+	defer server.Close()
+	t.Setenv("OLLAMA_BASE_URL", server.URL)
+	t.Setenv(envCompiling, "")
+
+	capture := func(action func([]string) error, args ...string) string {
+		t.Helper()
+		var err error
+		out := captureStdout(t, func() { err = action(args) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	run := func(event, body string) string {
+		t.Helper()
+		line := hookEventJSON(t, map[string]any{"type": "user", "message": map[string]any{"content": body}})
+		withStdin(t, hookEventJSON(t, map[string]any{
+			"session_id": "same-session", "cwd": dir, "hook_event_name": event,
+			"transcript_path": writeTestTranscript(t, line),
+		}))
+		action := runAutoCapture
+		if event == "PreCompact" {
+			action = runCheckpoint
+		}
+		return capture(action, "--hook-event")
+	}
+	pending := func() string { return capture(runContextInject) }
+
+	const body = "The offline importer uses the green queue. Keep the staging copy until all records arrive and verify the checksum before switching readers."
+	run("PreCompact", body)
+	if !strings.Contains(run("PreCompact", body), "skipped: similar") {
+		t.Fatal("duplicate checkpoint was not filtered")
+	}
+	if strings.Contains(pending(), "[pending]") {
+		t.Fatal("checkpoint queued as a summary")
+	}
+	run("SessionEnd", body)
+	run("SessionEnd", body)
+	if got := pending(); strings.Count(got, "## [pending]") != 1 || !strings.Contains(got, "green queue") {
+		t.Fatalf("want one pending summary, got %q", got)
+	}
+	run("SessionEnd", body+" Revision X947.")
+	if got := pending(); strings.Count(got, "## [pending]") != 1 || !strings.Contains(got, "X947") {
+		t.Fatalf("missing updated summary: %q", got)
 	}
 }
