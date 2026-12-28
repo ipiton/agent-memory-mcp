@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"path/filepath"
 	"sort"
-	"sync"
 	"time"
 
 	"github.com/ipiton/agent-memory-mcp/internal/vectorstore"
@@ -568,38 +567,20 @@ func (re *Engine) startFileWatcher() {
 	ticker := time.NewTicker(interval)
 	defer ticker.Stop()
 
-	var pendingMu sync.Mutex
-	var pendingReindex bool
-	var debounceTimer *time.Timer
-
+	// Keep the delayed work in the tracked watcher. Stopping an AfterFunc
+	// timer cannot wait for an indexing callback that has already started.
+	var debounce <-chan time.Time
 	for {
 		select {
 		case <-re.stopWatcher:
-			if debounceTimer != nil {
-				debounceTimer.Stop()
-			}
 			return
-
 		case <-ticker.C:
 			if re.needsIndexing() {
-				pendingMu.Lock()
-				pendingReindex = true
-				pendingMu.Unlock()
-
-				if debounceTimer != nil {
-					debounceTimer.Stop()
-				}
-
-				debounceTimer = time.AfterFunc(debounceDuration, func() {
-					pendingMu.Lock()
-					shouldIndex := pendingReindex
-					pendingReindex = false
-					pendingMu.Unlock()
-					if shouldIndex {
-						re.indexWithLock("file_watcher")
-					}
-				})
+				debounce = time.After(debounceDuration)
 			}
+		case <-debounce:
+			debounce = nil
+			re.indexWithLock("file_watcher")
 		}
 	}
 }

@@ -1420,3 +1420,52 @@ func TestStopDrainsBeforeClosingVectorStore(t *testing.T) {
 		t.Fatal("database still open")
 	}
 }
+
+type watcherEmbedder struct {
+	embedder.Service
+	started, release chan struct{}
+}
+
+func (w watcherEmbedder) EmbedDetailed(context.Context, string) (*embedder.EmbeddingResult, error) {
+	select {
+	case w.started <- struct{}{}:
+	default:
+	}
+	<-w.release
+	return nil, errors.New("no test model")
+}
+
+func TestStopDrainsWatcherIndexing(t *testing.T) {
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	e := newKeywordOnlyEngine(t, watcherEmbedder{started: started, release: release}, true)
+	e.config.RAG.WatchInterval = 30 * time.Millisecond
+	e.config.RAG.DebounceDuration = time.Millisecond
+	e.bgWG.Add(1)
+	go func() {
+		defer e.bgWG.Done()
+		e.startFileWatcher()
+	}()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		close(release)
+		e.Stop()
+		t.Fatal("watcher did not start indexing")
+	}
+
+	stopped := make(chan struct{})
+	go func() { e.Stop(); close(stopped) }()
+	<-e.stopWatcher
+	select {
+	case <-stopped:
+		t.Error("Stop returned with watcher indexing still active")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Stop did not drain the watcher")
+	}
+}
