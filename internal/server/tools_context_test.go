@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"unicode/utf8"
 
@@ -298,5 +299,47 @@ func TestDocumentContextRejectsIndexAfterRootSymlinkRetarget(t *testing.T) {
 	restarted := start()
 	if err := callTool(t, restarted, "document_context", map[string]any{"path": "guide.md"}); err == nil || !strings.Contains(err.Message, "index source root does not match") {
 		t.Fatalf("retargeted root should refuse the old database: %+v", err)
+	}
+}
+
+func TestDocumentContextDuringReloadAndShutdown(t *testing.T) {
+	s := newContextTestServer(t)
+	cfg := s.configSnapshot()
+	var readers sync.WaitGroup
+	start := make(chan struct{})
+	for range 4 {
+		readers.Add(1)
+		go func() {
+			defer readers.Done()
+			<-start
+			for range 30 {
+				if _, err := s.callDocumentContext(map[string]any{"path": "doc.md"}); err != nil {
+					t.Errorf("document read failed during reload: %v", err)
+					return
+				}
+			}
+		}()
+	}
+	close(start)
+	for range 8 {
+		s.ReloadConfig(cfg)
+	}
+	readers.Wait()
+	s.Shutdown()
+	s.Shutdown()
+	s.ReloadConfig(cfg)
+	if s.hasRAGEngine() {
+		t.Fatal("reload reopened a stopped server")
+	}
+	dbPath := filepath.Join(cfg.RAG.IndexPath, "vectors.db")
+	store, err := vectorstore.NewSQLiteStore(dbPath, 2, zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Remove(dbPath); err != nil {
+		t.Fatal(err)
 	}
 }

@@ -89,7 +89,7 @@ func (s *MCPServer) handleToolsList(_ json.RawMessage) (any, *rpcError) {
 }
 
 func (s *MCPServer) toolsListResult(tools []tool) map[string]any {
-	if s.config.ToolGrouping {
+	if s.configSnapshot().ToolGrouping {
 		tools = buildGroupedList(tools)
 	}
 	return map[string]any{"tools": tools}
@@ -99,7 +99,7 @@ func (s *MCPServer) toolsListResult(tools []tool) map[string]any {
 // are actually available. Shared by the flat and grouped tools/list paths so
 // grouping never advertises an action whose backing tool is absent.
 func (s *MCPServer) availableToolDefs() []tool {
-	return s.toolDefsFor(s.getRagEngine() != nil, s.memoryStore != nil, s.stewardService != nil)
+	return s.toolDefsFor(s.hasRAGEngine(), s.memoryStore != nil, s.stewardService != nil)
 }
 
 func (s *MCPServer) toolDefsFor(hasRAG, hasMemory, hasSteward bool) []tool {

@@ -28,6 +28,7 @@ func newLoggingTestServer(t *testing.T) (*MCPServer, string) {
 		t.Fatalf("NewGuard: %v", err)
 	}
 	s := New(cfg, guard)
+	t.Cleanup(s.Shutdown)
 	if s.fileLogger == nil {
 		t.Fatal("fileLogger is nil — the logging path would not be exercised")
 	}
@@ -183,5 +184,16 @@ func TestInitializeSurvivesUnusableParams(t *testing.T) {
 				t.Error("response protocolVersion changed on unusable params")
 			}
 		})
+	}
+}
+
+func TestSemanticSearchUnavailableBeforeValidation(t *testing.T) {
+	s, path := newLoggingTestServer(t)
+	_, err := s.callSemanticSearch(map[string]any{})
+	if err == nil || err.Code != rpcErrServerError || err.Message != "RAG engine not available" {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !strings.Contains(readLog(t, path), "semantic_search called but RAG engine is not available") {
+		t.Fatal("missing warning")
 	}
 }

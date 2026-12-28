@@ -435,13 +435,18 @@ func (re *Engine) SetReranker(r reranker.Reranker) {
 }
 
 // Stop gracefully stops the Engine, terminating the file watcher
-// and waiting for background goroutines to finish.
+// and waiting for background goroutines before closing the vector store.
 func (re *Engine) Stop() {
 	if re != nil {
 		re.stopOnce.Do(func() {
 			close(re.stopWatcher)
+			re.bgWG.Wait()
+			if re.vecService != nil && re.vecService.store != nil {
+				if err := re.vecService.store.Close(); err != nil && re.logger != nil {
+					re.logger.Warn("Failed to close vector store", zap.Error(err))
+				}
+			}
 		})
-		re.bgWG.Wait()
 	}
 }
 

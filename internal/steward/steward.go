@@ -47,10 +47,7 @@ type Service struct {
 // NewService creates a steward service and ensures the required database tables exist.
 func NewService(store storeAPI, logger *zap.Logger) (*Service, error) {
 	if logger == nil {
-		cfg := zap.NewProductionConfig()
-		cfg.Level = zap.NewAtomicLevelAt(zap.FatalLevel)
-		cfg.OutputPaths = []string{"/dev/null"}
-		logger, _ = cfg.Build()
+		logger = zap.NewNop()
 	}
 
 	db := store.DB()

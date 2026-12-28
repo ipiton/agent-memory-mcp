@@ -1382,3 +1382,41 @@ func TestIndexDocumentsReusesUnchangedChunks(t *testing.T) {
 		t.Fatal("revised section content not found in index after re-index")
 	}
 }
+
+type countingCloseStore struct {
+	vectorstore.Store
+	closed int
+}
+
+func (s *countingCloseStore) Close() error {
+	s.closed++
+	return s.Store.Close()
+}
+
+func TestStopDrainsBeforeClosingVectorStore(t *testing.T) {
+	store, err := vectorstore.NewSQLiteStore(filepath.Join(t.TempDir(), "vectors.db"), 2, zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetMetadata("test", "ready"); err != nil {
+		t.Fatal(err)
+	}
+	tracked := &countingCloseStore{Store: store}
+	engine := &Engine{stopWatcher: make(chan struct{}), vecService: &vectorService{store: tracked}, logger: zap.NewNop()}
+	engine.bgWG.Add(1)
+	go func() {
+		defer engine.bgWG.Done()
+		<-engine.stopWatcher
+		if _, err := store.GetMetadata("test"); err != nil {
+			t.Errorf("closed before worker finished: %v", err)
+		}
+	}()
+	engine.Stop()
+	engine.Stop()
+	if tracked.closed != 1 {
+		t.Fatalf("close calls: %d", tracked.closed)
+	}
+	if _, err := store.GetMetadata("test"); err == nil {
+		t.Fatal("database still open")
+	}
+}

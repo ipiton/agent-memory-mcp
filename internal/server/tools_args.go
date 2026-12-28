@@ -160,11 +160,4 @@ func memoryReadyError(err error) *rpcError {
 	}
 }
 
-func (s *MCPServer) requireRAGEngine() *rpcError {
-	if s.getRagEngine() == nil {
-		return &rpcError{Code: rpcErrServerError, Message: "RAG engine not available"}
-	}
-	return nil
-}
-
 // RAG tool implementations

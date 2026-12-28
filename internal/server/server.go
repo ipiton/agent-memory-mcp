@@ -73,8 +73,10 @@ type MCPServer struct {
 	indexPathGuard    *paths.Guard // guarded by ragMu; configured index root
 	stats             *stats.Logger
 	ragEngine         *rag.Engine
-	ragMu             sync.RWMutex // protects ragEngine during hot-reload
-	reloadMu          sync.Mutex   // serializes full config reloads (watcher vs SIGHUP), M15
+	ragMu             sync.RWMutex // held for the lifetime of each RAG operation
+	shutdownOnce      sync.Once
+	closed            bool       // guarded by ragMu
+	reloadMu          sync.Mutex // serializes full config reloads (watcher vs SIGHUP), M15
 	memoryStore       *memory.Store
 	embedder          embedder.Service
 	fileLogger        *logger.FileLogger
@@ -248,7 +250,7 @@ func RunHTTP(ctx context.Context, server *MCPServer, l *HTTPListener) error {
 
 	server.fileLogger.Info("Starting HTTP server",
 		zap.String("address", l.server.Addr),
-		zap.String("mode", server.config.HTTP.Mode),
+		zap.String("mode", server.configSnapshot().HTTP.Mode),
 	)
 	l.handler.Store(&mux)
 
@@ -428,22 +430,19 @@ func initializeResult() map[string]any {
 	}
 }
 
-// getRagEngine returns the current RAG engine under read lock.
-func (s *MCPServer) getRagEngine() *rag.Engine {
+// hasRAGEngine checks availability without exposing an engine that can be retired.
+func (s *MCPServer) hasRAGEngine() bool {
 	s.ragMu.RLock()
 	defer s.ragMu.RUnlock()
-	return s.ragEngine
+	return s.ragEngine != nil
 }
 
 // configSnapshot returns a consistent copy of the effective config under the
 // ragMu read lock, honouring the write-barrier contract documented on
 // ReloadConfig.
 //
-// T88 H3: background goroutines (the archive-sweep scheduler) must call this
-// rather than touching s.config directly — they run concurrently with SIGHUP
-// and the config watcher, which reassign s.config under ragMu.Lock. Request-path
-// readers still access s.config directly; migrating them belongs with the config
-// rework (T89/T91), not here.
+// Request handlers and background jobs race with reloads. Callers already
+// holding ragMu must read s.config directly, not take a second read lock.
 func (s *MCPServer) configSnapshot() config.Config {
 	s.ragMu.RLock()
 	defer s.ragMu.RUnlock()
@@ -452,9 +451,7 @@ func (s *MCPServer) configSnapshot() config.Config {
 
 // getMemoryStore returns the memory store. memoryStore is set once during
 // New() and never reassigned afterwards (no ReloadMemory equivalent), so
-// no lock is needed. Provided as a getter for symmetry with getRagEngine
-// and to give consumers a single point to add a lock if mutability is
-// introduced later.
+// no lock is needed. Keep one access point in case this changes.
 func (s *MCPServer) getMemoryStore() *memory.Store {
 	return s.memoryStore
 }
@@ -491,6 +488,10 @@ func (s *MCPServer) ApplyReload(newCfg config.Config) {
 func (s *MCPServer) ReloadConfig(newCfg config.Config) {
 	s.ragMu.Lock()
 	defer s.ragMu.Unlock()
+
+	if s.closed {
+		return
+	}
 
 	// T91 L12: name what the reload cannot apply. The scope is deliberately
 	// narrow (see reloadAppliedNote), but an operator who edits config.env and
@@ -540,6 +541,10 @@ func (s *MCPServer) ReloadRAG(newCfg config.Config) { s.ReloadConfig(newCfg) }
 
 // Shutdown gracefully shuts down the server, closing all resources.
 func (s *MCPServer) Shutdown() {
+	s.shutdownOnce.Do(s.shutdown)
+}
+
+func (s *MCPServer) shutdown() {
 	if s.stewardScheduler != nil {
 		s.stewardScheduler.Stop()
 	}
@@ -552,9 +557,14 @@ func (s *MCPServer) Shutdown() {
 	if s.sessionTracker != nil {
 		s.sessionTracker.Close()
 	}
+	// Schedulers can read config, so drain them before acquiring the write lock.
+	s.ragMu.Lock()
+	s.closed = true
 	if s.ragEngine != nil {
 		s.ragEngine.Stop()
+		s.ragEngine = nil
 	}
+	s.ragMu.Unlock()
 	if s.memoryStore != nil {
 		if err := s.memoryStore.Close(); err != nil && s.fileLogger != nil {
 			s.fileLogger.Warn("Failed to close memory store", zap.Error(err))
@@ -563,8 +573,8 @@ func (s *MCPServer) Shutdown() {
 	if s.embedder != nil {
 		s.embedder.Close()
 	}
-	if err := s.fileLogger.Sync(); err != nil {
-		fmt.Fprintf(os.Stderr, "warning: failed to sync file logger: %v\n", err)
+	if err := s.fileLogger.Close(); err != nil {
+		fmt.Fprintf(os.Stderr, "warning: failed to close file logger: %v\n", err)
 	}
 }
 

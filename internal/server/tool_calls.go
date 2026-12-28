@@ -12,7 +12,7 @@ import (
 
 func (s *MCPServer) callRepoList(args map[string]any) (any, *rpcError) {
 	path, _ := getString(args, "path")
-	maxDepth := s.config.MaxDepth
+	maxDepth := s.configSnapshot().MaxDepth
 	if val, ok := getInt(args, "max_depth"); ok {
 		if val >= 0 {
 			maxDepth = val
@@ -53,7 +53,7 @@ func (s *MCPServer) callRepoRead(args map[string]any) (any, *rpcError) {
 	if !ok || path == "" {
 		return nil, &rpcError{Code: rpcErrInvalidParams, Message: "path is required"}
 	}
-	maxBytes := s.config.MaxFileBytes
+	maxBytes := s.configSnapshot().MaxFileBytes
 	if val, ok := getInt64(args, "max_bytes"); ok {
 		if val > 0 {
 			maxBytes = val
@@ -76,7 +76,7 @@ func (s *MCPServer) callRepoRead(args map[string]any) (any, *rpcError) {
 		return nil, &rpcError{Code: rpcErrInternalError, Message: "failed to stat file", Data: err.Error()}
 	}
 	if info.IsDir() {
-		listing, err := listDirectory(abs, s.config.MaxDepth, s.pathGuard)
+		listing, err := listDirectory(abs, s.configSnapshot().MaxDepth, s.pathGuard)
 		if err != nil {
 			return nil, &rpcError{Code: rpcErrInternalError, Message: "failed to list directory", Data: err.Error()}
 		}
@@ -95,13 +95,13 @@ func (s *MCPServer) callRepoSearch(args map[string]any) (any, *rpcError) {
 		return nil, &rpcError{Code: rpcErrInvalidParams, Message: "query is required"}
 	}
 	path, _ := getString(args, "path")
-	maxResults := s.config.MaxSearchResults
+	maxResults := s.configSnapshot().MaxSearchResults
 	if val, ok := getInt(args, "max_results"); ok {
 		if val > 0 {
 			maxResults = val
 		}
 	}
-	matches, err := search.Repo(s.pathGuard, query, path, maxResults, s.config.MaxFileBytes)
+	matches, err := search.Repo(s.pathGuard, query, path, maxResults, s.configSnapshot().MaxFileBytes)
 	if err != nil {
 		return nil, &rpcError{Code: rpcErrInternalError, Message: "search failed", Data: err.Error()}
 	}
