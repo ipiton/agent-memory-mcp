@@ -32,7 +32,7 @@ func TestBackgroundSessionTrackerFlushesOnIdle(t *testing.T) {
 		t.Fatalf("handleToolsCall returned error: %+v", rErr)
 	}
 
-	time.Sleep(60 * time.Millisecond)
+	s.sessionTracker.waitForBackground()
 
 	memories, err := s.memoryStore.List(context.Background(), memory.Filters{Context: "payments"}, 10)
 	if err != nil {
@@ -79,7 +79,7 @@ func TestBackgroundSessionTrackerSkipsChoreOnlySession(t *testing.T) {
 		t.Fatalf("handleToolsCall returned error: %+v", rErr)
 	}
 
-	time.Sleep(60 * time.Millisecond)
+	s.sessionTracker.waitForBackground()
 
 	memories, err := s.memoryStore.List(context.Background(), memory.Filters{Context: "payments"}, 10)
 	if err != nil {
