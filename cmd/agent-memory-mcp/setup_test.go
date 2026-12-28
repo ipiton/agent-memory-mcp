@@ -15,6 +15,7 @@ func runSetupOn(t *testing.T, settings string, args ...string) map[string]any {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
 	path := filepath.Join(home, ".claude", "settings.json")
 	if settings != "" {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -54,10 +55,14 @@ func eventCommands(settings map[string]any, event string) []string {
 
 func TestSetupWritesHooksClaudeCodeRuns(t *testing.T) {
 	settings := runSetupOn(t, "")
+	bin, err := filepath.Abs(setupTestBinary)
+	if err != nil {
+		t.Fatal(err)
+	}
 	want := map[string]string{
-		"SessionStart": "'" + setupTestBinary + "' context-inject; '" + setupTestBinary + "' compile --detach",
-		"SessionEnd":   "'" + setupTestBinary + "' auto-capture --hook-event; '" + setupTestBinary + "' compile --detach",
-		"PreCompact":   "'" + setupTestBinary + "' checkpoint --hook-event",
+		"SessionStart": "'" + bin + "' context-inject; '" + bin + "' compile --detach",
+		"SessionEnd":   "'" + bin + "' auto-capture --hook-event; '" + bin + "' compile --detach",
+		"PreCompact":   "'" + bin + "' checkpoint --hook-event",
 	}
 	for event, command := range want {
 		got := eventCommands(settings, event)
@@ -84,8 +89,12 @@ func TestSetupReplacesFlatHooksAndKeepsForeignOnes(t *testing.T) {
 	if settings["model"] != "keep-me" {
 		t.Errorf("other settings lost: %v", settings)
 	}
+	bin, err := filepath.Abs(setupTestBinary)
+	if err != nil {
+		t.Fatal(err)
+	}
 	end := eventCommands(settings, "SessionEnd")
-	if len(end) != 2 || end[0] != "python3 /foreign.py" || !strings.Contains(end[1], setupTestBinary) {
+	if len(end) != 2 || end[0] != "python3 /foreign.py" || !strings.Contains(end[1], bin) {
 		t.Errorf("SessionEnd = %q", end)
 	}
 	if got := eventCommands(settings, "Stop"); len(got) != 1 || got[0] != "/foreign-stop" {

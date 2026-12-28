@@ -5,6 +5,7 @@ import (
 	"io"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"syscall"
 	"testing"
@@ -20,6 +21,9 @@ func TestServeStdioExitsOnSignals(t *testing.T) {
 	}
 	dir := t.TempDir()
 	bin := filepath.Join(dir, "agent-memory-mcp")
+	if runtime.GOOS == "windows" {
+		bin += ".exe"
+	}
 	if out, err := exec.Command("go", "build", "-o", bin, ".").CombinedOutput(); err != nil {
 		t.Fatalf("go build: %v\n%s", err, out)
 	}
@@ -78,6 +82,9 @@ func TestServeStdioExitsOnSignals(t *testing.T) {
 
 	for name, sig := range map[string]syscall.Signal{"SIGTERM": syscall.SIGTERM, "SIGINT": syscall.SIGINT} {
 		t.Run(name+" with stdin open", func(t *testing.T) {
+			if runtime.GOOS == "windows" {
+				t.Skip("os.Process.Signal cannot send Unix signals on Windows")
+			}
 			cmd, stdin := start(t)
 			defer stdin.Close()
 			if err := cmd.Process.Signal(sig); err != nil {

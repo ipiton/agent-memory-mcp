@@ -207,14 +207,14 @@ func TestSetupAgentAllTargets(t *testing.T) {
 
 func TestSetupAgentVSCodeLinuxPath(t *testing.T) {
 	target, _ := findAgentTarget("vscode")
-	if got, want := target.Path("/home/u", "linux"), "/home/u/.config/Code/User/mcp.json"; got != want {
+	if got, want := filepath.ToSlash(target.Path("/home/u", "linux")), "/home/u/.config/Code/User/mcp.json"; got != want {
 		t.Fatalf("linux path = %q, want %q", got, want)
 	}
 }
 
 func TestSetupAgentOpenCodeLinuxPath(t *testing.T) {
 	target, _ := findAgentTarget("opencode")
-	if got, want := target.Path("/home/u", "linux"), "/home/u/.config/opencode/opencode.json"; got != want {
+	if got, want := filepath.ToSlash(target.Path("/home/u", "linux")), "/home/u/.config/opencode/opencode.json"; got != want {
 		t.Fatalf("linux path = %q, want %q", got, want)
 	}
 }

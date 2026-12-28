@@ -10,9 +10,9 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
-	"syscall"
 	"time"
 
 	"github.com/ipiton/agent-memory-mcp/internal/config"
@@ -136,9 +136,7 @@ func compileSince(maxAge time.Duration) time.Time {
 	return time.Now().Add(-maxAge)
 }
 
-// startDetachedCompile re-executes the binary in a session of its own: Claude Code
-// waits on a hook's output pipes and tears down its process group, and macOS has
-// no setsid(1) to do this from launch.sh.
+// Keep the worker outside the hook process group and off its output pipes.
 func startDetachedCompile(cfg config.Config, limit int, maxAge time.Duration, model string) error {
 	db, err := dbutil.OpenSQLiteReadOnly(cfg.Memory.DBPath)
 	if err != nil {
@@ -170,7 +168,7 @@ func startDetachedCompile(cfg config.Config, limit int, maxAge time.Duration, mo
 	cmd := exec.Command(self, argv...)
 	cmd.Stdout = logFile
 	cmd.Stderr = logFile
-	cmd.SysProcAttr = &syscall.SysProcAttr{Setsid: true}
+	cmd.SysProcAttr = detachedProcessAttrs()
 	if err := cmd.Start(); err != nil {
 		return fmt.Errorf("starting compile: %w", err)
 	}
@@ -199,9 +197,9 @@ func lockCompile(dataPath string) (unlock func(), locked bool, err error) {
 	if err != nil {
 		return nil, false, err
 	}
-	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
+	if err := lockFile(file, true); err != nil {
 		_ = file.Close()
-		if errors.Is(err, syscall.EWOULDBLOCK) {
+		if lockBusy(err) {
 			return nil, false, nil
 		}
 		return nil, false, err
@@ -299,7 +297,11 @@ func callCompileModel(ctx context.Context, cfg config.Config, model string, summ
 func compileEnv(environ []string) []string {
 	env := make([]string, 0, len(environ)+1)
 	for _, kv := range environ {
-		if strings.HasPrefix(kv, "CLAUDECODE=") || strings.HasPrefix(kv, envCompiling+"=") {
+		key, _, ok := strings.Cut(kv, "=")
+		if runtime.GOOS == "windows" {
+			key = strings.ToUpper(key)
+		}
+		if ok && (key == "CLAUDECODE" || key == envCompiling) {
 			continue
 		}
 		env = append(env, kv)

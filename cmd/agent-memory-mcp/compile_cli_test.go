@@ -5,8 +5,10 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
+	"io"
 	"os"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -15,6 +17,38 @@ import (
 	"github.com/ipiton/agent-memory-mcp/internal/config"
 	"github.com/ipiton/agent-memory-mcp/internal/memory"
 )
+
+// Run the test executable as the model fixture so this works without a shell.
+// Only record the two recursion guard checks, never the child environment.
+func TestMain(m *testing.M) {
+	if len(os.Args) > 1 && os.Args[1] == "-p" && os.Getenv("AMM_TEST_MODEL") == "1" {
+		if err := serveTestModel(); err != nil {
+			os.Exit(1)
+		}
+		os.Exit(0)
+	}
+	os.Exit(m.Run())
+}
+
+func serveTestModel() error {
+	stdin, err := io.ReadAll(os.Stdin)
+	if err != nil {
+		return err
+	}
+	if err = os.WriteFile("stdin.txt", stdin, 0600); err != nil {
+		return err
+	}
+	_, nested := os.LookupEnv("CLAUDECODE")
+	if nested || !compilingSession() {
+		return errors.New("invalid recursion guard")
+	}
+	answer, err := os.ReadFile("answer.json")
+	if err != nil {
+		return err
+	}
+	_, err = os.Stdout.Write(answer)
+	return err
+}
 
 // compileBank points the config at a temp bank with one pending summary and a fake
 // claude that answers with the given text.
@@ -35,11 +69,11 @@ func compileBank(t *testing.T, answer string) (config.Config, string) {
 	if err := os.WriteFile(filepath.Join(dir, "answer.json"), envelope, 0o600); err != nil {
 		t.Fatal(err)
 	}
-	script := "#!/bin/sh\ncat >" + dir + "/stdin.txt\nenv >" + dir + "/env.txt\ncat " + dir + "/answer.json\n"
-	bin := filepath.Join(dir, "fake-claude")
-	if err := os.WriteFile(bin, []byte(script), 0o700); err != nil {
+	bin, err := os.Executable()
+	if err != nil {
 		t.Fatal(err)
 	}
+	t.Setenv("AMM_TEST_MODEL", "1")
 	t.Setenv("MCP_COMPILE_CLAUDE_BIN", bin)
 
 	cfg, err := config.LoadFromEnv()
@@ -127,11 +161,20 @@ func TestCompileStoresItemsAndTagsSummary(t *testing.T) {
 	}
 
 	// The second run has nothing to do: the summary is out of the queue.
-	if err := os.Remove(cfg.Compile.ClaudeBin); err != nil {
-		t.Fatal(err)
-	}
+	t.Setenv("MCP_COMPILE_CLAUDE_BIN", filepath.Join(cfg.DataPath, "no-such-claude"))
 	if err := runCompile(nil); err != nil {
 		t.Fatalf("second compile: %v", err)
+	}
+}
+
+func TestCompileEnvKeyCase(t *testing.T) {
+	input := []string{"ClaudeCode=1", "amm_compiling=0", "CLAUDECODE_EXTRA=keep"}
+	want := []string{"CLAUDECODE_EXTRA=keep", envCompiling + "=1"}
+	if runtime.GOOS != "windows" {
+		want = append([]string{"ClaudeCode=1", "amm_compiling=0"}, want...)
+	}
+	if got := compileEnv(input); !slices.Equal(got, want) {
+		t.Fatalf("compileEnv = %v, want %v", got, want)
 	}
 }
 
@@ -140,13 +183,6 @@ func TestCompileChildEnvironment(t *testing.T) {
 	t.Setenv("CLAUDECODE", "1")
 	if err := runCompile(nil); err != nil {
 		t.Fatalf("compile: %v", err)
-	}
-	env, err := os.ReadFile(filepath.Join(cfg.DataPath, "env.txt"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	if !strings.Contains(string(env), envCompiling+"=1") || strings.Contains(string(env), "CLAUDECODE=") {
-		t.Errorf("child environment:\n%s", env)
 	}
 	stdin, err := os.ReadFile(filepath.Join(cfg.DataPath, "stdin.txt"))
 	if err != nil {
