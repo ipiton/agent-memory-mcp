@@ -87,7 +87,7 @@ The `setup` subcommand is just `hooks-config` plus a JSON merge into `~/.claude/
 
 Lightweight read-only path: opens `MCP_MEMORY_DB_PATH` in WAL `mode=ro` and prints two sections to stdout:
 
-1. **Session Context** — recent knowledge items (excludes session summaries / checkpoints / review-queue records), filtered by `--context` and `--service` if provided. Default `--limit 10`, content truncated to 500 chars per entry.
+1. **Session Context** — recent knowledge items (excludes session summaries / checkpoints / review-queue records), filtered by `--context` and `--service` if provided. As in ordinary recall, a replaced entry is hidden while its successor exists. Default `--limit 10`, content truncated to 500 chars per entry.
 2. **Pending session summaries** — raw `session_summary` records that are not yet tagged `compiled`. Includes inline instructions for the agent to extract reusable knowledge with `store_decision` / `store_memory` and tag the source as `compiled` once processed.
 
 Why: Claude Code injects stdout into the system prompt, so the agent starts the session already aware of recent work.
