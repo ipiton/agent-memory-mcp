@@ -1,6 +1,7 @@
 package config
 
 import (
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -25,6 +26,18 @@ func TestResolvePathsRejectsAllowlistOutsideRoot(t *testing.T) {
 	})
 	if err == nil || !strings.Contains(err.Error(), "escapes MCP_ROOT") {
 		t.Fatalf("resolvePaths error = %v, want allowlist validation", err)
+	}
+}
+
+func TestNonLocalPaths(t *testing.T) {
+	paths := []string{"/outside", t.TempDir()}
+	if runtime.GOOS == "windows" {
+		paths = append(paths, "C:/outside", "C:relative", "\\rooted", "//host/share/file")
+	}
+	for _, path := range paths {
+		if err := validateAllowedPaths(t.TempDir(), []string{path}); err == nil {
+			t.Errorf("accepted %q", path)
+		}
 	}
 }
 

@@ -39,7 +39,7 @@ func TestProjectDataOfPlainRepository(t *testing.T) {
 	mkdirs(t, filepath.Join(repo, ".git"), filepath.Join(repo, "sub", "dir"))
 
 	got := resolveProjectData(repo, "", "/home/u")
-	if !strings.HasPrefix(got.dataPath, "/home/u/.local/share/agent-memory-mcp/projects/My_Repo-") {
+	if !strings.HasPrefix(filepath.ToSlash(got.dataPath), "/home/u/.local/share/agent-memory-mcp/projects/My_Repo-") {
 		t.Errorf("dataPath = %q", got.dataPath)
 	}
 	if got.indexRoot != repo {
@@ -48,7 +48,7 @@ func TestProjectDataOfPlainRepository(t *testing.T) {
 	if fromSub := resolveProjectData(filepath.Join(repo, "sub", "dir"), "", "/home/u"); fromSub != got {
 		t.Errorf("from a subdirectory: %+v, want %+v", fromSub, got)
 	}
-	if xdg := resolveProjectData(repo, "/xdg", "/home/u"); !strings.HasPrefix(xdg.dataPath, "/xdg/agent-memory-mcp/projects/") {
+	if xdg := resolveProjectData(repo, "/xdg", "/home/u"); !strings.HasPrefix(filepath.ToSlash(xdg.dataPath), "/xdg/agent-memory-mcp/projects/") {
 		t.Errorf("XDG_DATA_HOME ignored: %q", xdg.dataPath)
 	}
 }
@@ -101,7 +101,7 @@ func TestProjectDataWorktreeOfBareRepository(t *testing.T) {
 	writeText(t, filepath.Join(tree, ".git"), "gitdir: "+gitDir+"\n")
 
 	got := resolveProjectData(tree, "", "/h")
-	if !strings.Contains(got.dataPath, "/projects/proj-") {
+	if !strings.Contains(filepath.ToSlash(got.dataPath), "/projects/proj-") {
 		t.Errorf("dataPath = %q", got.dataPath)
 	}
 	if got.indexRoot != "" {
@@ -130,7 +130,7 @@ func TestProjectDataWithoutGit(t *testing.T) {
 	mkdirs(t, root)
 
 	got := resolveProjectData(root, "", "/h")
-	if !strings.Contains(got.dataPath, "/projects/plain-") || got.indexRoot != "" {
+	if !strings.Contains(filepath.ToSlash(got.dataPath), "/projects/plain-") || got.indexRoot != "" {
 		t.Errorf("got %+v", got)
 	}
 }
