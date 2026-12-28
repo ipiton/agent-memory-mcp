@@ -143,7 +143,7 @@ error rather than stored.
 
 Summarises the transcript named by the event and runs the `sessionclose` pipeline:
 
-1. **Dedup check** — if the summary is too short (`MCP_CHECKPOINT_DEDUP_MIN_CHARS`) or near-duplicate of a recent one in the same context (`MCP_CHECKPOINT_DEDUP_THRESHOLD` jaccard within `MCP_CHECKPOINT_DEDUP_WINDOW`), it is skipped.
+1. **Filter** — skip empty, short or noise-only input. A recent checkpoint never suppresses a final summary. Repeated endings with the same project context and session ID fold into one summary.
 2. **Extract** — the raw summary is saved as a `session_summary` memory record.
 3. **Plan** — proposed `new` / `update` / `merge` / `outdate` / `raw_only` actions are computed with rationale.
 4. **Apply** — low-risk actions auto-apply; risky ones go to the review queue (visible via `project_bank_view view=review_queue`).
@@ -156,7 +156,7 @@ Saves a `session_checkpoint` memory record with `boundary=pre_compact` — under
 `--hook-event` the boundary comes from the event's own `hook_event_name`, so it
 no longer has to be repeated in a flag. This is a crash/compression safety net: even if the in-conversation summary is later compressed away, the raw checkpoint stays in the memory store and can be recalled with `recall_memory tags=session-checkpoint`.
 
-Same dedup rules as `auto-capture`. Disable globally with `MCP_CHECKPOINT_DEDUP_DISABLED=true` if needed.
+The checkpoint uses the same content checks as `auto-capture`. It also skips text similar to the most recent checkpoint in the same context within the configured window.
 
 ## Tuning
 
@@ -165,9 +165,9 @@ The hook commands inherit env from your shell, so any `MCP_*` env that affects t
 | Env | What it changes |
 |-----|------------------|
 | `MCP_MEMORY_DB_PATH` | Which DB the hooks read/write |
-| `MCP_CHECKPOINT_DEDUP_THRESHOLD` | Jaccard cutoff above which `auto-capture` and `checkpoint` skip the write (default `0.9`) |
+| `MCP_CHECKPOINT_DEDUP_THRESHOLD` | Jaccard cutoff above which `checkpoint` skips the write (default `0.9`) |
 | `MCP_CHECKPOINT_DEDUP_WINDOW` | Look-back window for dedup comparison (default `10m`) |
-| `MCP_CHECKPOINT_DEDUP_MIN_CHARS` | Minimum content length before a checkpoint is eligible to save (default `100`) |
+| `MCP_CHECKPOINT_DEDUP_MIN_CHARS` | Minimum content length for checkpoints and final summaries (default `100`) |
 | `MCP_CHECKPOINT_DEDUP_DISABLED` | Bypass dedup for the hook CLI (default `false`) |
 
 To pin a specific project root for the hook (useful if Claude Code's CWD is unpredictable), wrap the command:
@@ -207,7 +207,7 @@ agent-memory-mcp setup --dry-run | jq '.hooks.SessionStart[0].hooks[0].command'
 
 If the path is `agent-memory-mcp` (no leading `/`) and Claude Code can't find it, re-run `agent-memory-mcp setup --force --command "$(which agent-memory-mcp)"`.
 
-**`auto-capture` reports "skipped: similar to …"** — that's the dedup. Lower `MCP_CHECKPOINT_DEDUP_THRESHOLD` or set `MCP_CHECKPOINT_DEDUP_DISABLED=true` if you want every session to land.
+**`checkpoint` reports "skipped: similar to …"** — the most recent checkpoint already covers similar text. Raise the threshold to keep more changes. This comparison does not apply to `SessionEnd`.
 
 **`context-inject` returns nothing on a fresh project.** It only reads existing knowledge. Store one entry first (`agent-memory-mcp store -content "…" -type semantic`) and the next session start will pick it up.
 
