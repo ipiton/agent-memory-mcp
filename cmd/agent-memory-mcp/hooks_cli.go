@@ -188,6 +188,21 @@ func queryKnowledge(ctx context.Context, db *sql.DB, limit int, memContext, serv
 		OR json_extract(metadata, '$.record_kind') NOT IN ('session_summary', 'session_checkpoint', 'review_queue_item')
 	)`)
 
+	// A read-only startup hook can run before the first writable schema migration.
+	var hasSupersession bool
+	if err := db.QueryRowContext(ctx, `SELECT EXISTS (
+        SELECT 1 FROM pragma_table_info('memories') WHERE name = 'superseded_by'
+    )`).Scan(&hasSupersession); err != nil {
+		return nil, err
+	}
+	if hasSupersession {
+		// Match Store.isCurrentKnowledge before LIMIT. Deleting the successor
+		// leaves the link behind, so the link alone is not enough to hide a row.
+		conditions = append(conditions, `NOT EXISTS (
+		SELECT 1 FROM memories AS successor WHERE successor.id = memories.superseded_by
+	)`)
+	}
+
 	if memContext != "" {
 		conditions = append(conditions, "context = ?")
 		params = append(params, memContext)
