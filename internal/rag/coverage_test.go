@@ -78,7 +78,7 @@ func newCoverageEngine(t *testing.T, root string, indexDirs []string) *Engine {
 	if engine == nil {
 		t.Fatal("NewEngine returned nil")
 	}
-	t.Cleanup(engine.Stop)
+	t.Cleanup(engine.Close)
 	return engine
 }
 

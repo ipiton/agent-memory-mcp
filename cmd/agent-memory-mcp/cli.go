@@ -285,7 +285,7 @@ func runSearch(args []string) error {
 	if err != nil {
 		return err
 	}
-	defer engine.Stop()
+	defer engine.Close()
 
 	resp, err := engine.Search(context.Background(), query, *limit, *sourceType, *debug)
 	if err != nil {
@@ -355,7 +355,7 @@ func runIndex(args []string) error {
 	if err != nil {
 		return err
 	}
-	defer engine.Stop()
+	defer engine.Close()
 	if *allowRootChange {
 		engine.AllowRootChange()
 	}

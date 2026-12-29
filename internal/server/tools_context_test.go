@@ -71,7 +71,7 @@ func newContextTestServer(t *testing.T) *MCPServer {
 	if s.ragEngine == nil {
 		t.Fatal("engine unavailable")
 	}
-	t.Cleanup(s.ragEngine.Stop)
+	t.Cleanup(s.ragEngine.Close)
 	return s
 }
 
@@ -178,12 +178,12 @@ func TestDocumentContextRejectsDatabaseFromAnotherRoot(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.pathGuard = guard
-	s.ragEngine.Stop()
+	s.ragEngine.Close()
 	s.ragEngine = rag.NewEngine(s.config, nil)
 	if s.ragEngine == nil {
 		t.Fatal("engine unavailable")
 	}
-	t.Cleanup(s.ragEngine.Stop)
+	t.Cleanup(s.ragEngine.Close)
 	if err := callTool(t, s, "document_context", map[string]any{"path": "doc.md"}); err == nil {
 		t.Fatal("indexed text from another root was disclosed")
 	}
@@ -222,7 +222,7 @@ func TestDocumentContextUsesSharedIndexRootFromLinkedCheckout(t *testing.T) {
 		t.Fatal(err)
 	}
 	s := New(cfg, guard)
-	t.Cleanup(s.ragEngine.Stop)
+	t.Cleanup(s.ragEngine.Close)
 	if err := s.ragEngine.IndexDocuments(context.Background()); err != nil {
 		t.Fatal(err)
 	}
@@ -278,7 +278,7 @@ func TestDocumentContextRejectsIndexAfterRootSymlinkRetarget(t *testing.T) {
 			t.Fatal(err)
 		}
 		s := New(cfg, guard)
-		t.Cleanup(s.ragEngine.Stop)
+		t.Cleanup(s.ragEngine.Close)
 		return s
 	}
 	original := start()
