@@ -9,7 +9,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
-	"io/fs"
 	"math"
 	"net/http"
 	"net/http/httptest"
@@ -17,7 +16,6 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/ipiton/agent-memory-mcp/internal/config"
 	"github.com/ipiton/agent-memory-mcp/internal/rag"
@@ -69,10 +67,6 @@ type Harness struct {
 	reranker        reranker.Reranker
 }
 
-// corpusMTime is the mtime every indexed corpus file gets (T193). Any single
-// value gives every document the same recency boost; this one is just fixed.
-var corpusMTime = time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
-
 // NewHarness builds a Harness that can be used in the enclosing test.
 // Bootstrap failures call t.Fatalf; on success, cleanup is scheduled via t.Cleanup.
 func NewHarness(t *testing.T, cfg HarnessConfig) *Harness {
@@ -89,25 +83,6 @@ func NewHarness(t *testing.T, cfg HarnessConfig) *Harness {
 	if info, err := os.Stat(corpusAbs); err != nil || !info.IsDir() {
 		t.Fatalf("corpus dir not a directory: %q (%v)", corpusAbs, err)
 	}
-
-	// T193: recencyBoost scores each file's mtime against time.Now(), and a
-	// checkout's mtimes are whatever git left there — months old in a long-lived
-	// clone, minutes old in a fresh worktree. The same revision measured MRR
-	// 0.9091 in one and 0.8788 in the other. Index a copy whose files all carry
-	// one fixed mtime, so the ranking depends on the corpus content alone.
-	pinned := filepath.Join(t.TempDir(), "corpus")
-	if err := os.CopyFS(pinned, os.DirFS(corpusAbs)); err != nil {
-		t.Fatalf("copy corpus: %v", err)
-	}
-	if err := filepath.WalkDir(pinned, func(path string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return err
-		}
-		return os.Chtimes(path, corpusMTime, corpusMTime)
-	}); err != nil {
-		t.Fatalf("pin corpus mtimes: %v", err)
-	}
-	corpusAbs = pinned
 
 	queries, err := LoadQASet(cfg.QAPath)
 	if err != nil {
@@ -166,7 +141,7 @@ func NewHarness(t *testing.T, cfg HarnessConfig) *Harness {
 	if engine == nil {
 		t.Fatalf("rag.NewEngine returned nil")
 	}
-	t.Cleanup(engine.Stop)
+	t.Cleanup(engine.Close)
 
 	if err := engine.IndexDocuments(context.Background()); err != nil {
 		t.Fatalf("index documents: %v", err)

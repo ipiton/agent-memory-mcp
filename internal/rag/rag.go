@@ -90,7 +90,6 @@ type ScoreBreakdown struct {
 	Semantic          float64 `json:"semantic"`
 	KeywordRaw        float64 `json:"keyword_raw"`
 	KeywordNormalized float64 `json:"keyword_normalized"`
-	RecencyBoost      float64 `json:"recency_boost"`
 	SourceBoost       float64 `json:"source_boost"`
 	ConfidenceBoost   float64 `json:"confidence_boost"`
 	FinalScore        float64 `json:"final_score"`
@@ -214,6 +213,9 @@ type document struct {
 	Path         string
 	LastModified time.Time
 	FileHash     string
+	// unreadSource marks a placeholder for an unchanged file that was not read:
+	// the absolute path to read if its chunks turn out to be needed.
+	unreadSource string
 }
 
 type searchQuery struct {
@@ -442,6 +444,20 @@ func (re *Engine) Stop() {
 			close(re.stopWatcher)
 		})
 		re.bgWG.Wait()
+	}
+}
+
+// Close stops the Engine and closes its index, waiting for the store's own
+// background work, such as the keyword index merge that follows an indexing
+// run. Stop alone leaves that work writing to the index directory. No call on
+// the Engine may be in progress or follow.
+func (re *Engine) Close() {
+	if re == nil {
+		return
+	}
+	re.Stop()
+	if err := re.vecService.store.Close(); err != nil {
+		re.logger.Warn("Failed to close vector store", zap.Error(err))
 	}
 }
 

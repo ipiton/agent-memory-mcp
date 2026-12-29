@@ -7,9 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Checking a large corpus for changes no longer reads every file. The server remembers each file's modification time and size and reads, redacts and splits only new or changed files, so `index_documents` and the periodic check are fast when little has changed. On a 12,585-file corpus a repeated scan went from 21 s to 0.1 s. The first scan after a start or a config reload is still full. A file replaced with one of the same size and modification time is noticed after the next restart.
+- Document search no longer ranks recently modified files higher. The boost used the file's modification time, which a clone or checkout resets, so the same repository could rank differently on two machines. On 313 questions over a 12,585-file corpus the average did not move (MRR 0.5244 before, 0.5240 after). The debug field `recency_boost` is gone; `last_modified` and the displayed `freshness` are still returned.
+
 ### Removed
 
 - `steward_run` no longer runs the pairwise contradiction scan. It could only see pairs that were already resolved, and resolving a pair archives the old entry, which the scan skips: on a live bank it found nothing in 172 million pairs. The `semantic_conflicts` scope, the `flag_contradiction` action and the `contradictions_found` counter are gone. Conflicts between canonical entries and between statuses are still reported, and existing `contradiction_candidate` inbox items can still be resolved.
+
+### Fixed
+
+- Session start no longer injects knowledge that was explicitly superseded.
+- The `SessionEnd` summary is kept when a `PreCompact` checkpoint already captured the same transcript.
 
 ## [0.20.0] - 2026-12-13
 

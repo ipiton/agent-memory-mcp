@@ -27,7 +27,7 @@ func TestSemanticFusionPreservesSemanticOrder(t *testing.T) {
 	}
 	for _, row := range rows {
 		breakdown := row.Debug.Breakdown
-		if breakdown.KeywordRaw != 0 || breakdown.RecencyBoost != 0 || breakdown.SourceBoost != 0 || breakdown.ConfidenceBoost != 0 {
+		if breakdown.KeywordRaw != 0 || breakdown.SourceBoost != 0 || breakdown.ConfidenceBoost != 0 {
 			t.Fatalf("nonsemantic contributions reported: %+v", breakdown)
 		}
 	}

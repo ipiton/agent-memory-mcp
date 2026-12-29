@@ -49,10 +49,21 @@ func (re *Engine) IndexDocuments(ctx context.Context) error {
 	oldChunker, _ := store.GetMetadata("chunker_version")
 	indexState, _ := store.GetMetadata(indexStateMetadataKey)
 
+	probeText := ""
+	if len(allDocs) > 0 {
+		first, err := re.docService.readUnread(allDocs[:1])
+		if err != nil {
+			return err
+		}
+		if len(first) > 0 {
+			probeText = first[0].Content
+		}
+	}
+
 	needsRebuild := false
 	currentModel := ""
 	if oldModel != "" && len(allDocs) > 0 {
-		currentModel, err = re.vecService.detectModelID(ctx, allDocs[0].Content)
+		currentModel, err = re.vecService.detectModelID(ctx, probeText)
 		if err != nil {
 			return fmt.Errorf("failed to detect current embedding model: %w", err)
 		}
@@ -71,7 +82,7 @@ func (re *Engine) IndexDocuments(ctx context.Context) error {
 	// A deletion-only partial scan can retain files without probing a model.
 	keywordOnly := len(allDocs) == 0 && wasKeywordOnly == "true"
 	if re.vecService.config.KeywordFallback && oldModel == "" && len(allDocs) > 0 {
-		model, err := re.vecService.detectModelID(ctx, allDocs[0].Content)
+		model, err := re.vecService.detectModelID(ctx, probeText)
 		switch {
 		case err != nil:
 			re.logger.Warn("No embedding model available, indexing for keyword search only", zap.Error(err))
@@ -148,6 +159,11 @@ func (re *Engine) IndexDocuments(ctx context.Context) error {
 		return fmt.Errorf("cannot rebuild index while %d indexed file(s) are unavailable; restore sources or remove them from MCP_INDEX_DIRS and retry", protectedFiles)
 	}
 	toAdd, toRemove := re.calculateScanChanges(scan, indexedFiles, needsRebuild)
+	// Read before anything is deleted, so a file lost since the scan fails the
+	// run while its old chunks are still in place.
+	if toAdd, err = re.docService.readUnread(toAdd); err != nil {
+		return err
+	}
 	// An unavailable source alone is not an index update. A legacy alias still
 	// needs its resolved root published before document_context can read it.
 	if oldRoot == indexRoot && oldResolvedRoot == indexRoot && len(scan.unavailablePaths) > 0 && len(toAdd) == 0 && len(toRemove) == 0 && !needsRebuild && indexState != indexStateDirty {
@@ -155,7 +171,7 @@ func (re *Engine) IndexDocuments(ctx context.Context) error {
 	}
 
 	re.logger.Info("Indexing analysis",
-		zap.Int("total_documents", len(allDocs)),
+		zap.Int("total_documents", scan.total),
 		zap.Int("indexed_files", len(indexedFiles)),
 		zap.Int("documents_to_add", len(toAdd)),
 		zap.Int("files_to_remove", len(toRemove)),
@@ -658,14 +674,13 @@ func (re *Engine) needsIndexing() bool {
 	}
 
 	scan := re.docService.collectDocuments()
-	currentDocs := scan.documents
 	toAdd, toRemove := re.calculateScanChanges(scan, indexedFiles, false)
 
 	needsIndex := len(toAdd) > 0 || len(toRemove) > 0
 	if needsIndex {
 		re.logger.Info("Index needs updating",
 			zap.Int("indexed", len(indexedFiles)),
-			zap.Int("current", len(currentDocs)),
+			zap.Int("current", scan.total),
 			zap.Int("to_add", len(toAdd)),
 			zap.Int("to_remove", len(toRemove)),
 			zap.String("repo_root", re.repoRoot),
@@ -673,7 +688,7 @@ func (re *Engine) needsIndexing() bool {
 	} else {
 		re.logger.Debug("Index is up to date",
 			zap.Int("indexed", len(indexedFiles)),
-			zap.Int("current", len(currentDocs)),
+			zap.Int("current", scan.total),
 		)
 	}
 
