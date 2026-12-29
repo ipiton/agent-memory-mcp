@@ -2,6 +2,7 @@ package rag
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"sort"
@@ -9,6 +10,7 @@ import (
 	"testing"
 
 	"github.com/ipiton/agent-memory-mcp/internal/config"
+	"github.com/ipiton/agent-memory-mcp/internal/vectorstore"
 )
 
 func newRootEngine(t *testing.T, root, indexPath, embeddingURL string) *Engine {
@@ -31,8 +33,23 @@ func newRootEngine(t *testing.T, root, indexPath, embeddingURL string) *Engine {
 	if engine == nil {
 		t.Fatal("NewEngine returned nil")
 	}
-	t.Cleanup(engine.Stop)
+	t.Cleanup(engine.Close)
 	return engine
+}
+
+// Close must leave nothing behind that writes to the index directory: the merge
+// started by an indexing run made t.TempDir cleanup fail at random in CI.
+func TestEngineCloseClosesIndex(t *testing.T) {
+	srv := newBatchEmbeddingServer(t)
+	t.Cleanup(srv.Close)
+	engine := newRootEngine(t, newRootProject(t, "a.md"), t.TempDir(), srv.URL)
+	if err := engine.IndexDocuments(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	engine.Close()
+	if _, err := engine.vecService.store.GetMetadata(indexRootMetadataKey); err == nil || errors.Is(err, vectorstore.ErrMetadataNotFound) {
+		t.Fatalf("index is still open after Close: %v", err)
+	}
 }
 
 func newRootProject(t *testing.T, names ...string) string {
