@@ -141,7 +141,7 @@ func NewHarness(t *testing.T, cfg HarnessConfig) *Harness {
 	if engine == nil {
 		t.Fatalf("rag.NewEngine returned nil")
 	}
-	t.Cleanup(engine.Stop)
+	t.Cleanup(engine.Close)
 
 	if err := engine.IndexDocuments(context.Background()); err != nil {
 		t.Fatalf("index documents: %v", err)

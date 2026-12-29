@@ -444,6 +444,20 @@ func (re *Engine) Stop() {
 	}
 }
 
+// Close stops the Engine and closes its index, waiting for the store's own
+// background work, such as the keyword index merge that follows an indexing
+// run. Stop alone leaves that work writing to the index directory. No call on
+// the Engine may be in progress or follow.
+func (re *Engine) Close() {
+	if re == nil {
+		return
+	}
+	re.Stop()
+	if err := re.vecService.store.Close(); err != nil {
+		re.logger.Warn("Failed to close vector store", zap.Error(err))
+	}
+}
+
 // maxRerankTopN caps how many candidates we send to the reranker provider.
 // Jina's /v1/rerank endpoint documents a 100-document-per-request limit;
 // exceeding it trips a 400 at the provider and we fall back to hybrid, so

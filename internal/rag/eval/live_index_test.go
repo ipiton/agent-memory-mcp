@@ -76,7 +76,7 @@ func TestRetrievalLiveIndexTermForms(t *testing.T) {
 	if engine == nil {
 		t.Fatal("rag.NewEngine returned nil")
 	}
-	t.Cleanup(engine.Stop)
+	t.Cleanup(engine.Close)
 	// Incremental: only files changed since the copy was taken are re-embedded,
 	// so the expected documents are scored against their current text.
 	if err := engine.IndexDocuments(context.Background()); err != nil {
