@@ -42,22 +42,15 @@ func (re *Engine) IndexDocuments(ctx context.Context) error {
 
 	scan := re.docService.collectDocuments()
 	allDocs := scan.documents
-	var err error
 
 	store := re.vecService.store
 	oldModel, _ := store.GetMetadata("embedding_model")
 	oldChunker, _ := store.GetMetadata("chunker_version")
 	indexState, _ := store.GetMetadata(indexStateMetadataKey)
 
-	probeText := ""
-	if len(allDocs) > 0 {
-		first, err := re.docService.readUnread(allDocs[:1])
-		if err != nil {
-			return err
-		}
-		if len(first) > 0 {
-			probeText = first[0].Content
-		}
+	probeText, err := re.docService.probeText(allDocs)
+	if err != nil {
+		return err
 	}
 
 	needsRebuild := false

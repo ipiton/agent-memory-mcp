@@ -146,3 +146,27 @@ func TestLostFileFailsBeforeAnythingIsDeleted(t *testing.T) {
 		t.Fatal("a file lost after the scan was ignored")
 	}
 }
+
+func TestUnreadableCachedFileDoesNotStopIndexing(t *testing.T) {
+	engine, root := newScanCacheEngine(t)
+	// The first file of the scan, which used to be the only one probed.
+	path := filepath.Join(root, "docs", "a.md")
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(path, 0o644) })
+	if _, err := os.ReadFile(path); err == nil {
+		t.Skip("file permissions are not enforced here")
+	}
+
+	writeAged(t, root, "docs/b.md", "# b\n\nsecond b", time.Minute)
+	if err := engine.IndexDocuments(context.Background()); err != nil {
+		t.Fatal(err)
+	}
+	if got := indexedText(t, engine, "docs/b.md"); !strings.Contains(got, "second b") {
+		t.Fatalf("edited file indexed as %q", got)
+	}
+	if got := indexedText(t, engine, "docs/a.md"); !strings.Contains(got, "first a") {
+		t.Fatalf("unreadable file lost its chunks: %q", got)
+	}
+}
