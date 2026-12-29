@@ -41,7 +41,7 @@ arm. A lower semantic score is a valid measurement; `make eval` still checks the
 normal hybrid baseline and also runs the evaluation-only regression tests.
 
 Semantic-only selection uses the existing bounded vector candidates and cosine
-scores. It skips keyword retrieval and recency/source/confidence boosts, uses
+scores. It skips keyword retrieval and source/confidence boosts, uses
 chunk IDs to break score ties, and retains source filters, trust metadata and the
 document cap. If a reranker is configured on the harness, it still runs for both
 arms; the default comparison has none. Missing vectors, provider fallback,
@@ -121,9 +121,8 @@ go test -tags=eval ./internal/rag/eval/ -args -update-baseline
 make eval-update
 ```
 
-The harness indexes a copy of the corpus with every file's modification time
-set to one fixed value, so the recency boost is equal for all documents and the
-metrics do not depend on when the checkout was made.
+File modification times do not affect ranking, so the metrics do not depend on
+when the checkout was made (`TestRetrievalEvalIgnoresCheckout`).
 
 Commit the refreshed `testdata/baseline.json` alongside the change that
 caused the new metrics. The PR description should explain why the delta
@@ -216,7 +215,7 @@ The harness builds a temporary RAG engine against the fixture corpus and
 uses a deterministic in-process embedding server (hash-based, content
 correlated, L2-normalized). The deterministic embedder is intentionally
 not a good semantic model — the harness therefore leans on the engine's
-hybrid scoring (keyword BM25-style + recency + source-type boosts) to
+hybrid scoring (keyword BM25-style + source-type boosts) to
 produce reproducible rankings across CI machines.
 
 When evaluating a real embedding change, run the eval with that real

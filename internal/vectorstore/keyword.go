@@ -107,10 +107,7 @@ func (s *SQLiteStore) KeywordSearch(query string, limit int) ([]SearchResult, er
 	}
 	sort.Slice(results, func(i, j int) bool {
 		if results[i].Score == results[j].Score {
-			if results[i].LastModified.Equal(results[j].LastModified) {
-				return results[i].ID < results[j].ID
-			}
-			return results[i].LastModified.After(results[j].LastModified)
+			return results[i].ID < results[j].ID
 		}
 		return results[i].Score > results[j].Score
 	})

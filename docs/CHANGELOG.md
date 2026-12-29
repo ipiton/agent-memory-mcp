@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Document search no longer ranks recently modified files higher. The boost used the file's modification time, which a clone or checkout resets, so the same repository could rank differently on two machines. On 313 questions over a 12,585-file corpus the average did not move (MRR 0.5244 before, 0.5240 after). The debug field `recency_boost` is gone; `last_modified` and the displayed `freshness` are still returned.
+
 ## [0.20.0] - 2026-12-13
 
 ### Added

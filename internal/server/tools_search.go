@@ -114,11 +114,10 @@ func (s *MCPServer) formatSearchResults(results *rag.SearchResponse) string {
 		}
 		if result.Debug != nil {
 			fmt.Fprintf(&buf,
-				"   Score breakdown: semantic=%.3f keyword_raw=%.3f keyword_norm=%.3f recency=%.3f source=%.3f confidence=%.3f final=%.3f\n",
+				"   Score breakdown: semantic=%.3f keyword_raw=%.3f keyword_norm=%.3f source=%.3f confidence=%.3f final=%.3f\n",
 				result.Debug.Breakdown.Semantic,
 				result.Debug.Breakdown.KeywordRaw,
 				result.Debug.Breakdown.KeywordNormalized,
-				result.Debug.Breakdown.RecencyBoost,
 				result.Debug.Breakdown.SourceBoost,
 				result.Debug.Breakdown.ConfidenceBoost,
 				result.Debug.Breakdown.FinalScore,
