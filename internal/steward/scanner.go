@@ -80,7 +80,6 @@ func RunScanners(ctx context.Context, store storeAPI, policy Policy, scope RunSc
 	case ScopeFull:
 		scanDuplicates(active, policy, result)
 		scanConflicts(active, result)
-		scanSemanticConflicts(active, policy, result)
 		scanStale(active, policy, now, result)
 		scanExpiredWorking(active, policy, now, result)
 		scanCanonicalCandidates(active, policy, result)
@@ -88,8 +87,6 @@ func RunScanners(ctx context.Context, store storeAPI, policy Policy, scope RunSc
 		scanDuplicates(active, policy, result)
 	case ScopeConflicts:
 		scanConflicts(active, result)
-	case ScopeSemanticConflicts:
-		scanSemanticConflicts(active, policy, result)
 	case ScopeStale:
 		scanStale(active, policy, now, result)
 	case ScopeWorkingTTL:
@@ -238,6 +235,13 @@ func containerIndex(members []*memory.Memory) int {
 }
 
 // scanConflicts finds memories with conflicting statuses or multiple canonical entries.
+//
+// T192 removed the other detector, scanSemanticConflicts, which compared pairs
+// of similar records. Its signals (one side outdated or superseded, explicit
+// supersession links) describe pairs that are already resolved, and resolving a
+// pair archives the old side, which loadActiveMemories drops: 0 findings over
+// 172 million pairs of a live bank. Similarity cannot replace the signals:
+// labelled supersessions and rejected false positives have the same cosines.
 func scanConflicts(memories []*memory.Memory, result *ScanResult) {
 	type groupInfo struct {
 		members        []*memory.Memory
