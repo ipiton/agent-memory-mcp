@@ -213,6 +213,9 @@ type document struct {
 	Path         string
 	LastModified time.Time
 	FileHash     string
+	// unreadSource marks a placeholder for an unchanged file that was not read:
+	// the absolute path to read if its chunks turn out to be needed.
+	unreadSource string
 }
 
 type searchQuery struct {
