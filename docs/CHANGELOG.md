@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+
+- Checking a large corpus for changes no longer reads every file. The server remembers each file's modification time and size and reads, redacts and splits only new or changed files, so `index_documents` and the periodic check are fast when little has changed. On a 12,585-file corpus a repeated scan went from 21 s to 0.1 s. The first scan after a start or a config reload is still full. A file replaced with one of the same size and modification time is noticed after the next restart.
+
+### Fixed
+
+- Session start no longer injects knowledge that was explicitly superseded.
+- The `SessionEnd` summary is kept when a `PreCompact` checkpoint already captured the same transcript.
+
 ## [0.20.0] - 2026-12-13
 
 ### Added
