@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Removed
+
+- `steward_run` no longer runs the pairwise contradiction scan. It could only see pairs that were already resolved, and resolving a pair archives the old entry, which the scan skips: on a live bank it found nothing in 172 million pairs. The `semantic_conflicts` scope, the `flag_contradiction` action and the `contradictions_found` counter are gone. Conflicts between canonical entries and between statuses are still reported, and existing `contradiction_candidate` inbox items can still be resolved.
+
 ## [0.20.0] - 2026-12-13
 
 ### Added

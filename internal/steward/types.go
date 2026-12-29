@@ -17,7 +17,6 @@ const (
 	ScopeConflicts         RunScope = "conflicts"
 	ScopeStale             RunScope = "stale"
 	ScopeCanonical         RunScope = "canonical"
-	ScopeSemanticConflicts RunScope = "semantic_conflicts"
 	ScopeWorkingTTL        RunScope = "working_ttl"
 )
 
@@ -40,7 +39,6 @@ const (
 	ActionPromoteCanonical     ActionKind = "promote_canonical"
 	ActionRefreshFreshness     ActionKind = "refresh_freshness"
 	ActionFlagConflict         ActionKind = "flag_conflict"
-	ActionFlagContradiction    ActionKind = "flag_contradiction"
 	ActionDeleteExpiredWorking ActionKind = "delete_expired_working"
 )
 
@@ -56,7 +54,6 @@ var AllActionKinds = []ActionKind{
 	ActionPromoteCanonical,
 	ActionRefreshFreshness,
 	ActionFlagConflict,
-	ActionFlagContradiction,
 	ActionDeleteExpiredWorking,
 }
 
@@ -84,7 +81,6 @@ var ResolutionForActionKind = map[ActionKind]ResolutionAction{
 	ActionPromoteCanonical:     ResolvePromote,
 	ActionRefreshFreshness:     ResolveVerify,
 	ActionFlagConflict:         ResolveMarkSuperseded,
-	ActionFlagContradiction:    ResolveMarkSuperseded,
 	ActionDeleteExpiredWorking: ResolveDelete,
 }
 
@@ -310,7 +306,6 @@ type RunStats struct {
 	Scanned              int `json:"scanned"`
 	DuplicatesFound      int `json:"duplicates_found"`
 	ConflictsFound       int `json:"conflicts_found"`
-	ContradictionsFound  int `json:"contradictions_found"`
 	StaleFound           int `json:"stale_found"`
 	ExpiredWorkingFound  int `json:"expired_working_found"`
 	PromotionCandidates  int `json:"promotion_candidates"`
@@ -390,12 +385,12 @@ type RunBrief struct {
 // ValidateRunScope validates and normalizes a scope string.
 func ValidateRunScope(s string) (RunScope, error) {
 	switch RunScope(s) {
-	case ScopeFull, ScopeDuplicates, ScopeConflicts, ScopeStale, ScopeCanonical, ScopeSemanticConflicts, ScopeWorkingTTL:
+	case ScopeFull, ScopeDuplicates, ScopeConflicts, ScopeStale, ScopeCanonical, ScopeWorkingTTL:
 		return RunScope(s), nil
 	case "":
 		return ScopeFull, nil
 	default:
-		return "", fmt.Errorf("invalid scope %q: expected full, duplicates, conflicts, stale, canonical, or semantic_conflicts", s)
+		return "", fmt.Errorf("invalid scope %q: expected full, duplicates, conflicts, stale, canonical, or working_ttl", s)
 	}
 }
 

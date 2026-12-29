@@ -28,7 +28,7 @@ Restart the agent afterwards.
 ## What it does
 
 - **Searches memory and docs together.** Decisions, facts and procedures are ranked alongside your docs, ADRs and runbooks, and every hit says how far to trust it.
-- **Keeps memory clean.** `steward_run` finds duplicates, contradictions and stale entries, and sends anything risky to a review inbox.
+- **Keeps memory clean.** `steward_run` finds duplicates, conflicting canonical entries and stale entries, and sends anything risky to a review inbox.
 - **Notices drift.** `drift_scan` flags memories whose source file changed or disappeared.
 - **Leaves the last word to you.** Notes become canonical only through `promote_to_canonical`. An agent cannot verify its own notes.
 - **Stays local.** One binary and SQLite. An HTTP mode is there for a shared team instance.
