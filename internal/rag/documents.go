@@ -216,6 +216,27 @@ func (ds *documentService) readUnread(docs []document) ([]document, error) {
 	return loaded, nil
 }
 
+// probeText returns the text of the first chunk that can be read, for detecting
+// the embedding model. An unchanged file can have become unreadable since it was
+// cached, and one such file must not stop the whole run.
+func (ds *documentService) probeText(docs []document) (string, error) {
+	var firstErr error
+	for i := range docs {
+		chunks, err := ds.readUnread(docs[i : i+1])
+		if err != nil {
+			ds.logger.Warn("Unchanged file can no longer be read", zap.String("path", docs[i].Path), zap.Error(err))
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if len(chunks) > 0 {
+			return chunks[0].Content, nil
+		}
+	}
+	return "", firstErr
+}
+
 func (ds *documentService) processFile(path string, modTime time.Time) ([]document, error) {
 	content, err := os.ReadFile(path)
 	if err != nil {
