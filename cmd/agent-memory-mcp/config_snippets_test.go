@@ -2,9 +2,20 @@ package main
 
 import (
 	"encoding/json"
+	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 )
+
+func expectedLauncher(t *testing.T, command string) string {
+	t.Helper()
+	root, err := filepath.Abs("/tmp/project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	return "cd '" + root + "' && MCP_HTTP_MODE=stdio exec '" + command + "'"
+}
 
 func TestGenerateClientConfigClaudeDesktop(t *testing.T) {
 	snippet, configPath, err := generateClientConfig("claude-desktop", clientConfigOptions{
@@ -37,7 +48,7 @@ func TestGenerateClientConfigClaudeDesktop(t *testing.T) {
 	if server.Args[0] != "-lc" {
 		t.Fatalf("args[0] = %q, want -lc", server.Args[0])
 	}
-	if want := "cd '/tmp/project' && MCP_HTTP_MODE=stdio exec '/usr/local/bin/agent-memory-mcp'"; server.Args[1] != want {
+	if want := expectedLauncher(t, "/usr/local/bin/agent-memory-mcp"); server.Args[1] != want {
 		t.Fatalf("args[1] = %q, want %q", server.Args[1], want)
 	}
 }
@@ -69,7 +80,7 @@ func TestGenerateClientConfigOpenCode(t *testing.T) {
 		t.Fatalf("json.Unmarshal: %v\n%s", err, snippet)
 	}
 	server := payload.MCP["memory"]
-	want := []string{shellLauncher, "-lc", "cd '/tmp/project' && MCP_HTTP_MODE=stdio exec '/usr/local/bin/agent-memory-mcp'"}
+	want := []string{shellLauncher, "-lc", expectedLauncher(t, "/usr/local/bin/agent-memory-mcp")}
 	if server.Type != "local" || !server.Enabled || strings.Join(server.Command, "\x00") != strings.Join(want, "\x00") {
 		t.Fatalf("server = %+v, want local, enabled, command %q", server, want)
 	}
@@ -104,7 +115,7 @@ func TestGenerateClientConfigCodex(t *testing.T) {
 	if !strings.Contains(snippet, `command = "/bin/sh"`) {
 		t.Fatalf("snippet = %q, want shell command", snippet)
 	}
-	if !strings.Contains(snippet, `args = ["-lc", "cd '/tmp/project' && MCP_HTTP_MODE=stdio exec 'agent-memory-mcp'"]`) {
+	if !strings.Contains(snippet, `args = ["-lc", `+strconv.Quote(expectedLauncher(t, "agent-memory-mcp"))+`]`) {
 		t.Fatalf("snippet = %q, want launcher args", snippet)
 	}
 }
