@@ -90,7 +90,6 @@ type ScoreBreakdown struct {
 	Semantic          float64 `json:"semantic"`
 	KeywordRaw        float64 `json:"keyword_raw"`
 	KeywordNormalized float64 `json:"keyword_normalized"`
-	RecencyBoost      float64 `json:"recency_boost"`
 	SourceBoost       float64 `json:"source_boost"`
 	ConfidenceBoost   float64 `json:"confidence_boost"`
 	FinalScore        float64 `json:"final_score"`

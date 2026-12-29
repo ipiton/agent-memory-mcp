@@ -313,7 +313,6 @@ Example response (debug mode, abridged):
         "semantic": 0.78,
         "keyword_raw": 4.2,
         "keyword_normalized": 0.68,
-        "recency_boost": 0.05,
         "source_boost": 0.10,
         "confidence_boost": 0.00,
         "final_score": 0.91

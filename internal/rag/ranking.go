@@ -29,7 +29,6 @@ type hybridCandidate struct {
 	// that arm did not return it. Only read by the RRF fusion modes.
 	semanticRank int
 	keywordRank  int
-	recencyScore float64
 	sourceBoost  float64
 	trust        *trust.Metadata
 }
@@ -114,26 +113,6 @@ func sourceAwareBoost(query string, sourceType string) float64 {
 	}
 
 	return 0
-}
-
-func recencyBoost(lastModified time.Time, now time.Time) float64 {
-	if lastModified.IsZero() {
-		return 0
-	}
-
-	age := now.Sub(lastModified)
-	switch {
-	case age <= 7*24*time.Hour:
-		return 0.06
-	case age <= 30*24*time.Hour:
-		return 0.04
-	case age <= 90*24*time.Hour:
-		return 0.025
-	case age <= 180*24*time.Hour:
-		return 0.01
-	default:
-		return 0
-	}
 }
 
 func trustMetadataForDocument(sourceType string, lastModified time.Time, now time.Time) *trust.Metadata {
@@ -233,7 +212,7 @@ func (f fusionSettings) score(c hybridCandidate, keywordComponent, confidenceCom
 		return c.semanticScore
 	}
 	if !f.usesRanks() {
-		score := c.semanticScore*0.60 + keywordComponent*0.30 + c.recencyScore + c.sourceBoost + confidenceComponent
+		score := c.semanticScore*0.60 + keywordComponent*0.30 + c.sourceBoost + confidenceComponent
 		if keywordComponent > 0 && c.semanticScore < 0.1 {
 			score += 0.05
 		}
@@ -248,7 +227,7 @@ func (f fusionSettings) score(c hybridCandidate, keywordComponent, confidenceCom
 		score += 1 / float64(f.k+c.keywordRank)
 	}
 	if f.mode == "rrf-boosted" {
-		score += (c.recencyScore + c.sourceBoost + confidenceComponent) / float64(f.k+1)
+		score += (c.sourceBoost + confidenceComponent) / float64(f.k+1)
 	}
 	return score
 }
@@ -322,7 +301,6 @@ func buildHybridSearchResults(query string, sourceTypeFilter string, semanticRes
 		}
 
 		if !fusion.semanticOnly {
-			candidate.recencyScore = recencyBoost(candidate.chunk.LastModified, now)
 			candidate.sourceBoost = sourceAwareBoost(query, candidate.sourceType)
 		}
 		candidate.trust = trustMetadataForDocument(candidate.sourceType, candidate.chunk.LastModified, now)
@@ -383,7 +361,6 @@ func buildHybridSearchResults(query string, sourceTypeFilter string, semanticRes
 					Semantic:          candidate.semanticScore,
 					KeywordRaw:        candidate.keywordScore,
 					KeywordNormalized: keywordComponent,
-					RecencyBoost:      candidate.recencyScore,
 					SourceBoost:       candidate.sourceBoost,
 					ConfidenceBoost:   confidenceComponent,
 					FinalScore:        score,
@@ -396,10 +373,9 @@ func buildHybridSearchResults(query string, sourceTypeFilter string, semanticRes
 
 	sort.Slice(rows, func(i, j int) bool {
 		if rows[i].result.Score == rows[j].result.Score {
-			if fusion.semanticOnly {
-				return rows[i].result.ID < rows[j].result.ID
-			}
-			return rows[i].result.LastModified.After(rows[j].result.LastModified)
+			// T194: never by LastModified. It is the file's mtime, which a clone
+			// or checkout resets, so it says nothing about the document's age.
+			return rows[i].result.ID < rows[j].result.ID
 		}
 		return rows[i].result.Score > rows[j].result.Score
 	})
@@ -426,7 +402,6 @@ func buildHybridSearchResults(query string, sourceTypeFilter string, semanticRes
 			"semantic_similarity",
 			"keyword_bm25_like",
 			"source_type_filter",
-			"recency_boost",
 			"source_type_weighting",
 			"trust_confidence",
 			"freshness_score",
@@ -454,9 +429,6 @@ func appliedBoosts(candidate hybridCandidate, keywordComponent float64, confiden
 	}
 	if keywordComponent > 0 {
 		boosts = append(boosts, "keyword_match")
-	}
-	if candidate.recencyScore > 0 {
-		boosts = append(boosts, fmt.Sprintf("recency(+%.3f)", candidate.recencyScore))
 	}
 	if candidate.sourceBoost > 0 {
 		boosts = append(boosts, fmt.Sprintf("source_type:%s(+%.3f)", candidate.sourceType, candidate.sourceBoost))

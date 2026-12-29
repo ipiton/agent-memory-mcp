@@ -12,7 +12,6 @@ func TestFusionScoreByMode(t *testing.T) {
 		semanticRank:  1,
 		keywordScore:  4,
 		keywordRank:   3,
-		recencyScore:  0.06,
 		sourceBoost:   0.08,
 	}
 	const keywordComponent, confidenceComponent = 0.5, 0.02
@@ -21,9 +20,9 @@ func TestFusionScoreByMode(t *testing.T) {
 		mode string
 		want float64
 	}{
-		{"weighted", 0.8*0.60 + 0.5*0.30 + 0.06 + 0.08 + 0.02},
+		{"weighted", 0.8*0.60 + 0.5*0.30 + 0.08 + 0.02},
 		{"rrf", 1.0/61 + 1.0/63},
-		{"rrf-boosted", 1.0/61 + 1.0/63 + (0.06+0.08+0.02)/61},
+		{"rrf-boosted", 1.0/61 + 1.0/63 + (0.08+0.02)/61},
 	}
 	for _, tc := range cases {
 		got := newFusionSettings(tc.mode, 60).score(candidate, keywordComponent, confidenceComponent)

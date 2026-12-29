@@ -322,11 +322,10 @@ func runSearch(args []string) error {
 			fmt.Printf("   Trust: %s\n", userio.FormatTrust(r.Trust))
 		}
 		if r.Debug != nil {
-			fmt.Printf("   Score breakdown: semantic=%.3f keyword_raw=%.3f keyword_norm=%.3f recency=%.3f source=%.3f confidence=%.3f final=%.3f\n",
+			fmt.Printf("   Score breakdown: semantic=%.3f keyword_raw=%.3f keyword_norm=%.3f source=%.3f confidence=%.3f final=%.3f\n",
 				r.Debug.Breakdown.Semantic,
 				r.Debug.Breakdown.KeywordRaw,
 				r.Debug.Breakdown.KeywordNormalized,
-				r.Debug.Breakdown.RecencyBoost,
 				r.Debug.Breakdown.SourceBoost,
 				r.Debug.Breakdown.ConfidenceBoost,
 				r.Debug.Breakdown.FinalScore,

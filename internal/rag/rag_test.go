@@ -748,60 +748,30 @@ func TestBuildHybridSearchResultsKeywordBoostsRunbook(t *testing.T) {
 	}
 }
 
-func TestBuildHybridSearchResultsAppliesRecencyBoost(t *testing.T) {
-	chunks := []vectorstore.Chunk{
-		{
-			ID:           "old",
-			DocPath:      "CHANGELOG-old.md",
-			Title:        "Release notes",
-			Content:      "Release migration steps for v1",
-			LastModified: time.Now().Add(-365 * 24 * time.Hour),
-			Embedding:    []float32{1, 0, 0},
-		},
-		{
-			ID:           "recent",
-			DocPath:      "CHANGELOG.md",
-			Title:        "Release notes",
-			Content:      "Release migration steps for v2",
-			LastModified: time.Now().Add(-24 * time.Hour),
-			Embedding:    []float32{1, 0, 0},
-		},
+// T194: mtime is the time of the checkout, not of the edit, so it must not move
+// a result — not through the score and not through the tie-break.
+func TestBuildHybridSearchResultsIgnoresModificationTime(t *testing.T) {
+	now := time.Now()
+	order := func(firstAge, secondAge time.Duration) []string {
+		chunks := []vectorstore.Chunk{
+			{ID: "a", DocPath: "CHANGELOG-a.md", Title: "Release notes", Content: "Release migration steps", LastModified: now.Add(-firstAge)},
+			{ID: "b", DocPath: "CHANGELOG-b.md", Title: "Release notes", Content: "Release migration steps", LastModified: now.Add(-secondAge)},
+		}
+		scores := map[string]float64{"a": 1, "b": 1}
+		results, _, _ := buildHybridSearchResults("release migration", "", searchResultsWithScores(chunks, scores),
+			searchResultsWithScores(chunks, scores), len(chunks), 10, false, newFusionSettings("weighted", 60), 0)
+		if len(results) != 2 {
+			t.Fatalf("len(results) = %d, want 2", len(results))
+		}
+		if results[0].Score != results[1].Score {
+			t.Fatalf("scores differ by age alone: %f vs %f", results[0].Score, results[1].Score)
+		}
+		return []string{results[0].Path, results[1].Path}
 	}
-	results, _, debug := buildHybridSearchResults(
-		"release migration",
-		"changelog",
-		searchResultsWithScores(chunks, map[string]float64{
-			"old":    1.0,
-			"recent": 1.0,
-		}),
-		searchResultsWithScores(chunks, map[string]float64{
-			"old":    2.0,
-			"recent": 2.0,
-		}),
-		len(chunks),
-		10,
-		true,
-		newFusionSettings("weighted", 60),
-		0,
-	)
-
-	if len(results) != 2 {
-		t.Fatalf("len(results) = %d, want 2", len(results))
-	}
-	if debug == nil {
-		t.Fatal("debug = nil, want debug info")
-	}
-	if len(debug.AppliedFilters) != 1 || debug.AppliedFilters[0] != "source_type=changelog" {
-		t.Fatalf("AppliedFilters = %v, want source_type=changelog", debug.AppliedFilters)
-	}
-	if results[0].Path != "CHANGELOG.md" {
-		t.Fatalf("results[0].Path = %q, want CHANGELOG.md", results[0].Path)
-	}
-	if results[0].Score <= results[1].Score {
-		t.Fatalf("want recent changelog to outrank old one: %f <= %f", results[0].Score, results[1].Score)
-	}
-	if results[0].Debug == nil || results[0].Debug.Breakdown.RecencyBoost <= results[1].Debug.Breakdown.RecencyBoost {
-		t.Fatalf("expected recent result to have stronger recency boost: %+v vs %+v", results[0].Debug, results[1].Debug)
+	const day = 24 * time.Hour
+	fresh, stale := order(day, 365*day), order(365*day, day)
+	if fresh[0] != stale[0] {
+		t.Fatalf("order depends on modification time: %v vs %v", fresh, stale)
 	}
 }
 

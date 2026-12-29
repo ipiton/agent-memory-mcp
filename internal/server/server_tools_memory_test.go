@@ -36,7 +36,6 @@ func TestFormatSearchResultsIncludesDebug(t *testing.T) {
 						Semantic:          0.62,
 						KeywordRaw:        2.10,
 						KeywordNormalized: 1.00,
-						RecencyBoost:      0.04,
 						SourceBoost:       0.08,
 						ConfidenceBoost:   0.02,
 						FinalScore:        0.91,
@@ -48,7 +47,7 @@ func TestFormatSearchResultsIncludesDebug(t *testing.T) {
 		SearchTime: 12,
 		Debug: &rag.SearchDebug{
 			AppliedFilters:   []string{"source_type=runbook"},
-			RankingSignals:   []string{"semantic_similarity", "keyword_bm25_like", "recency_boost", "trust_confidence", "freshness_score"},
+			RankingSignals:   []string{"semantic_similarity", "keyword_bm25_like", "trust_confidence", "freshness_score"},
 			IndexedChunks:    10,
 			FilteredOut:      4,
 			DiscardedAsNoise: 2,
@@ -59,7 +58,7 @@ func TestFormatSearchResultsIncludesDebug(t *testing.T) {
 
 	for _, expected := range []string{
 		"Applied filters: source_type=runbook",
-		"Ranking signals: semantic_similarity, keyword_bm25_like, recency_boost, trust_confidence, freshness_score",
+		"Ranking signals: semantic_similarity, keyword_bm25_like, trust_confidence, freshness_score",
 		"Trust: layer=document source=runbook confidence=0.94 freshness=0.80 owner=operations verified=2026-03-01T12:00:00Z",
 		"Score breakdown: semantic=0.620",
 		"confidence=0.020",
