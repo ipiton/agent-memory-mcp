@@ -71,7 +71,14 @@ sha256_of() {
 
 fetch() {
 	if command -v curl >/dev/null 2>&1; then
-		curl -fsSL --connect-timeout 10 --retry 2 -o "$2" "$1"
+		# Not --retry: with it curl 8.14.1 of macOS 27 exits 0 on a refused
+		# connection, a 404 or a cut transfer.
+		attempt=1
+		until curl -fsSL --connect-timeout 10 -o "$2" "$1"; do
+			[ "$attempt" -lt 3 ] || return 1
+			attempt=$((attempt + 1))
+			sleep 1
+		done
 	elif command -v wget >/dev/null 2>&1; then
 		wget -q -T 10 -O "$2" "$1"
 	else

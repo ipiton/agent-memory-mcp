@@ -7,6 +7,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The Claude Code plugin reports a failed download of the server as a download error on macOS 27. The system `curl` returns success for some failed transfers when `--retry` is used, so the message was a checksum mismatch.
+
 ## [0.21.0] - 2026-12-29
 
 ### Added
