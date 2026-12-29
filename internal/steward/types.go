@@ -12,12 +12,12 @@ import (
 type RunScope string
 
 const (
-	ScopeFull              RunScope = "full"
-	ScopeDuplicates        RunScope = "duplicates"
-	ScopeConflicts         RunScope = "conflicts"
-	ScopeStale             RunScope = "stale"
-	ScopeCanonical         RunScope = "canonical"
-	ScopeWorkingTTL        RunScope = "working_ttl"
+	ScopeFull       RunScope = "full"
+	ScopeDuplicates RunScope = "duplicates"
+	ScopeConflicts  RunScope = "conflicts"
+	ScopeStale      RunScope = "stale"
+	ScopeCanonical  RunScope = "canonical"
+	ScopeWorkingTTL RunScope = "working_ttl"
 )
 
 // PolicyMode controls when stewardship runs execute.
