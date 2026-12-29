@@ -818,7 +818,7 @@ func resolvePaths(ev envValues) (Config, error) {
 	return cfg, nil
 }
 
-// parseArchiveRoots splits a colon-separated (PATH-style) list of archive roots
+// parseArchiveRoots splits a platform PATH-style list of archive roots
 // and resolves each to an absolute path, relative to `root` if needed.
 // Empty entries are skipped; duplicates (after resolution) are dropped while
 // preserving the first occurrence. Returns nil for empty input (sweep disabled).
@@ -827,7 +827,7 @@ func parseArchiveRoots(raw string, root string) []string {
 	if raw == "" {
 		return nil
 	}
-	parts := strings.Split(raw, ":")
+	parts := filepath.SplitList(raw)
 	out := make([]string, 0, len(parts))
 	seen := make(map[string]struct{}, len(parts))
 	for _, p := range parts {

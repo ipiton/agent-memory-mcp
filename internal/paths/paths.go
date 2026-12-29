@@ -67,12 +67,13 @@ func (g *Guard) Resolve(rel string) (string, error) {
 	if rel == "" {
 		return "", errors.New("path is required")
 	}
-	if filepath.IsAbs(rel) {
-		return "", errors.New("absolute paths are not allowed")
-	}
 	clean := filepath.Clean(rel)
 	if strings.HasPrefix(clean, "..") {
 		return "", errors.New("path traversal is not allowed")
+	}
+	// IsAbs alone misses rooted and drive-relative paths on Windows.
+	if !filepath.IsLocal(rel) {
+		return "", errors.New("absolute paths are not allowed")
 	}
 	abs := filepath.Join(g.root, clean)
 	abs = filepath.Clean(abs)

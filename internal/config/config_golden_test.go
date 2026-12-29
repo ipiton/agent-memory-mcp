@@ -104,6 +104,15 @@ func h13GoldenEnv(t *testing.T) {
 		"MCP_COMPILE_MODEL":                       "compile-model",
 		"MCP_COMPILE_CLAUDE_BIN":                  "/opt/claude",
 	}
+	// Use a drive-qualified fixture: a leading slash is not absolute on Windows.
+	if filepath.Separator == '\\' {
+		for k, v := range set {
+			if strings.HasPrefix(v, "/tmp/") {
+				set[k] = filepath.FromSlash("C:" + v)
+			}
+		}
+		set["MCP_TASK_ARCHIVE_ROOTS"] = filepath.FromSlash("C:/tmp/arch1;C:/tmp/arch2")
+	}
 	for k, v := range set {
 		t.Setenv(k, v)
 	}
@@ -225,6 +234,10 @@ func TestConfigResolvedValuesGolden(t *testing.T) {
 		t.Fatalf("LoadFromEnv: %v", err)
 	}
 	got := serializeConfigForGolden(cfg)
+	// Keep the checked-in golden identical even when regenerated on Windows.
+	if filepath.Separator == '\\' {
+		got = strings.ReplaceAll(got, filepath.FromSlash("C:/tmp/"), "/tmp/")
+	}
 
 	want, err := os.ReadFile(goldenPath)
 	// Bootstrap on first run (missing golden) or explicit -update-golden: write
@@ -242,7 +255,8 @@ func TestConfigResolvedValuesGolden(t *testing.T) {
 	if err != nil {
 		t.Fatalf("read golden (%s): %v", goldenPath, err)
 	}
-	if strings.TrimRight(got, "\n") != strings.TrimRight(string(want), "\n") {
+	expected := strings.ReplaceAll(string(want), "\r\n", "\n")
+	if strings.TrimRight(got, "\n") != strings.TrimRight(expected, "\n") {
 		t.Fatalf("resolved config differs from golden %s — if intended, regenerate with -update-golden", goldenPath)
 	}
 }

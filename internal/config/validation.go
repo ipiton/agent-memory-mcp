@@ -47,13 +47,14 @@ func validateResolvedConfig(cfg Config) error {
 
 func validateAllowedPaths(root string, allowed []string) error {
 	for _, rel := range allowed {
-		if filepath.IsAbs(rel) {
-			return fmt.Errorf("MCP_ALLOW_DIRS must contain repo-relative paths only: %s", rel)
-		}
-
 		clean := filepath.Clean(rel)
 		if clean == ".." || strings.HasPrefix(clean, ".."+string(filepath.Separator)) {
 			return fmt.Errorf("MCP_ALLOW_DIRS path escapes MCP_ROOT: %s", rel)
+		}
+
+		// IsAbs alone misses rooted and drive-relative paths on Windows.
+		if !filepath.IsLocal(rel) {
+			return fmt.Errorf("MCP_ALLOW_DIRS must contain repo-relative paths only: %s", rel)
 		}
 
 		abs := filepath.Clean(filepath.Join(root, clean))

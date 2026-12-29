@@ -5,6 +5,7 @@ import (
 	"errors"
 	"flag"
 	"fmt"
+	"path/filepath"
 	"regexp"
 	"strings"
 
@@ -15,7 +16,7 @@ import (
 // runSweepArchive handles the "sweep-archive" subcommand.
 func runSweepArchive(args []string) error {
 	fs := flag.NewFlagSet("sweep-archive", flag.ContinueOnError)
-	rootsCSV := fs.String("roots", "", "Colon-separated archive roots (overrides MCP_TASK_ARCHIVE_ROOTS)")
+	rootsCSV := fs.String("roots", "", "Archive roots separated as in PATH (overrides MCP_TASK_ARCHIVE_ROOTS)")
 	pattern := fs.String("slug-pattern", "", "Regex that slug basenames must match (overrides MCP_TASK_SLUG_PATTERN)")
 	dryRun := fs.Bool("dry-run", false, "Show actions without applying")
 	slug := fs.String("slug", "", "Optional: process only this slug (implies single-slug sweep)")
@@ -73,7 +74,7 @@ func runSweepArchive(args []string) error {
 func runEndTask(args []string) error {
 	fs := flag.NewFlagSet("end-task", flag.ContinueOnError)
 	slug := fs.String("slug", "", "Task slug to end (required)")
-	rootsCSV := fs.String("roots", "", "Colon-separated archive roots (overrides MCP_TASK_ARCHIVE_ROOTS)")
+	rootsCSV := fs.String("roots", "", "Archive roots separated as in PATH (overrides MCP_TASK_ARCHIVE_ROOTS)")
 	dryRun := fs.Bool("dry-run", false, "Show actions without applying")
 	jsonOut := fs.Bool("json", false, "Output JSON")
 	threshold := fs.Float64("promotion-threshold", lifecycle.DefaultPromotionThreshold, "Importance threshold for promotion candidates")
@@ -136,7 +137,7 @@ func buildSweepConfig(cfg config.Config, rootsCSV, pattern string, threshold flo
 		SkipPromotion:      skipPromotion,
 	}
 	if strings.TrimSpace(rootsCSV) != "" {
-		sweepCfg.Roots = splitColonList(rootsCSV)
+		sweepCfg.Roots = splitArchiveRoots(rootsCSV)
 	}
 	if strings.TrimSpace(pattern) != "" {
 		re, err := regexp.Compile(pattern)
@@ -148,8 +149,8 @@ func buildSweepConfig(cfg config.Config, rootsCSV, pattern string, threshold flo
 	return sweepCfg, nil
 }
 
-func splitColonList(raw string) []string {
-	parts := strings.Split(raw, ":")
+func splitArchiveRoots(raw string) []string {
+	parts := filepath.SplitList(raw)
 	out := make([]string, 0, len(parts))
 	for _, p := range parts {
 		p = strings.TrimSpace(p)

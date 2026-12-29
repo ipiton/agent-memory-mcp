@@ -3,6 +3,7 @@ package embedder
 import (
 	"context"
 	"encoding/json"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -475,6 +476,35 @@ func TestOllamaNotDefaultedWhenLlamaCPPConfigured(t *testing.T) {
 	}
 }
 
+func TestModelLoadingFailures(t *testing.T) {
+	if modelMayBeLoading(&net.OpError{Op: "dial", Err: net.ErrClosed}, false) || modelMayBeLoading(context.DeadlineExceeded, false) {
+		t.Fatal("dial failures and timeouts must not trigger model-loading retries")
+	}
+	if !modelMayBeLoading(&providerStatusError{status: http.StatusServiceUnavailable}, true) {
+		t.Fatal("a starting model should still be retried")
+	}
+}
+
+func TestConnectedSlowModelCanRetry(t *testing.T) {
+	var calls atomic.Int32
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if calls.Add(1) == 1 {
+			time.Sleep(500 * time.Millisecond)
+			return
+		}
+		_, _ = w.Write([]byte(`{"embedding":[1,0]}`))
+	}))
+	defer server.Close()
+	emb, err := New(Config{OllamaBaseURL: server.URL, OllamaModel: "slow", Mode: "local-only", MaxRetries: 1, Dimension: 2, Timeout: 250 * time.Millisecond}, zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer emb.Close()
+	if _, err := emb.EmbedDetailed(context.Background(), "text"); err != nil || calls.Load() != 2 {
+		t.Fatalf("connected model: calls=%d, err=%v", calls.Load(), err)
+	}
+}
+
 func TestAbsentModelIsNotRetried(t *testing.T) {
 	refused := httptest.NewServer(http.NotFoundHandler())
 	refused.Close()
@@ -483,7 +513,13 @@ func TestAbsentModelIsNotRetried(t *testing.T) {
 
 	for name, url := range map[string]string{"nothing listening": refused.URL, "server without the model": noModel.URL} {
 		t.Run(name, func(t *testing.T) {
-			emb, err := New(Config{OllamaBaseURL: url, Mode: "local-only", MaxRetries: 2, Dimension: 2, Timeout: time.Second}, zap.NewNop())
+			// Windows may spend more than a second refusing a closed port.
+			// Keep all four initial requests inside the no-backoff budget.
+			timeout := time.Second
+			if url == refused.URL {
+				timeout = 100 * time.Millisecond
+			}
+			emb, err := New(Config{OllamaBaseURL: url, Mode: "local-only", MaxRetries: 2, Dimension: 2, Timeout: timeout}, zap.NewNop())
 			if err != nil {
 				t.Fatalf("New: %v", err)
 			}

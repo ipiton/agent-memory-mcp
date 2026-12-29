@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
 	"net/http"
+	"net/http/httptrace"
 	"strings"
+	"sync/atomic"
 	"syscall"
 	"time"
 
@@ -39,9 +42,9 @@ func (a ollamaAdapter) embed(ctx context.Context, text, _ string) ([]float32, er
 		}
 
 		var response ollamaEmbeddingResponse
-		err := a.embedder.postJSON(ctx, a.singleEndpoint(), nil, payload, &response)
+		connected, err := a.post(ctx, a.singleEndpoint(), payload, &response)
 		if err != nil {
-			if attempt < a.embedder.config.MaxRetries && modelMayBeLoading(err) {
+			if attempt < a.embedder.config.MaxRetries && modelMayBeLoading(err, connected) {
 				continue
 			}
 			return nil, fmt.Errorf("ollama %s request failed: %w", a.model, err)
@@ -91,9 +94,9 @@ func (a ollamaAdapter) embedSubBatch(ctx context.Context, texts []string) ([][]f
 		}
 
 		var response ollamaBatchEmbeddingResponse
-		err := a.embedder.postJSON(ctx, a.batchEndpoint(), nil, payload, &response)
+		connected, err := a.post(ctx, a.batchEndpoint(), payload, &response)
 		if err != nil {
-			if attempt < a.embedder.config.MaxRetries && modelMayBeLoading(err) {
+			if attempt < a.embedder.config.MaxRetries && modelMayBeLoading(err, connected) {
 				continue
 			}
 			return nil, fmt.Errorf("ollama %s batch request failed: %w", a.model, err)
@@ -130,11 +133,22 @@ func (a ollamaAdapter) batchEndpoint() string {
 	return strings.TrimRight(a.embedder.config.OllamaBaseURL, "/") + "/api/embed"
 }
 
+// A closed port on Windows can consume the whole HTTP timeout before
+// Winsock reports refusal. Distinguish that from a slow model after connect.
+func (a ollamaAdapter) post(ctx context.Context, endpoint string, payload, response any) (bool, error) {
+	var connected atomic.Bool
+	trace := &httptrace.ClientTrace{GotConn: func(httptrace.GotConnInfo) { connected.Store(true) }}
+	err := a.embedder.postJSON(httptrace.WithClientTrace(ctx, trace), endpoint, nil, payload, response)
+	return connected.Load(), err
+}
+
 // modelMayBeLoading tells a failure worth waiting out from one that will not pass
 // by itself: nothing listening, or a server without this model. On a machine with
 // no model, waiting would delay every write and search that goes on without vectors.
-func modelMayBeLoading(err error) bool {
-	if errors.Is(err, syscall.ECONNREFUSED) {
+func modelMayBeLoading(err error, connected bool) bool {
+	var op *net.OpError
+	if errors.Is(err, syscall.ECONNREFUSED) || (!connected && errors.Is(err, context.DeadlineExceeded)) ||
+		(errors.As(err, &op) && op.Op == "dial") {
 		return false
 	}
 	var status *providerStatusError
