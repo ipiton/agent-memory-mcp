@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 	"strings"
 )
@@ -71,13 +72,22 @@ func generateClientConfig(target string, opts clientConfigOptions) (snippet stri
 		opts.Command = "agent-memory-mcp"
 	}
 
-	launcher := buildShellLauncher(projectRoot, opts.Command)
+	if !serverNamePattern.MatchString(opts.ServerName) {
+		return "", "", errors.New("invalid server name")
+	}
+	launcher, err := clientLauncher(projectRoot, opts.Command)
+	if err != nil {
+		return "", "", err
+	}
 
 	switch strings.ToLower(target) {
 	case "claude-desktop", "claude":
 		snippet, err = jsonConfigSnippet(opts.ServerName, launcher)
 		if err != nil {
 			return "", "", err
+		}
+		if runtime.GOOS == "windows" {
+			return snippet, filepath.Join(roamingAppData(os.Getenv("USERPROFILE")), "Claude", "claude_desktop_config.json"), nil
 		}
 		return snippet, "~/Library/Application Support/Claude/claude_desktop_config.json", nil
 	case "cursor":
@@ -87,7 +97,11 @@ func generateClientConfig(target string, opts clientConfigOptions) (snippet stri
 		}
 		return snippet, "~/.cursor/mcp.json", nil
 	case "codex":
-		return codexConfigSnippet(opts.ServerName, launcher), "~/.codex/config.toml", nil
+		path := "~/.codex/config.toml"
+		if runtime.GOOS == "windows" && filepath.IsAbs(os.Getenv("CODEX_HOME")) {
+			path = filepath.Join(os.Getenv("CODEX_HOME"), "config.toml")
+		}
+		return codexConfigSnippet(opts.ServerName, launcher), path, nil
 	case "opencode":
 		snippet, err = openCodeConfigSnippet(opts.ServerName, launcher)
 		if err != nil {
@@ -101,7 +115,7 @@ func generateClientConfig(target string, opts clientConfigOptions) (snippet stri
 
 // openCodeConfigSnippet prints the same V1 entry `setup opencode` writes into
 // a new file: OpenCode V1 and V2 both read it.
-func openCodeConfigSnippet(serverName string, launcher string) (string, error) {
+func openCodeConfigSnippet(serverName string, launcher launchSpec) (string, error) {
 	target, _ := findAgentTarget("opencode")
 	payload := map[string]any{
 		"$schema": "https://opencode.ai/config.json",
@@ -117,15 +131,11 @@ func openCodeConfigSnippet(serverName string, launcher string) (string, error) {
 	return strings.TrimRight(b.String(), "\n"), nil
 }
 
-func jsonConfigSnippet(serverName string, launcher string) (string, error) {
+func jsonConfigSnippet(serverName string, launcher launchSpec) (string, error) {
 	payload := map[string]any{
 		"mcpServers": map[string]any{
 			serverName: map[string]any{
-				"command": shellLauncher,
-				"args": []string{
-					"-lc",
-					launcher,
-				},
+				"command": launcher.command, "args": launcher.args,
 			},
 		},
 	}
@@ -137,12 +147,46 @@ func jsonConfigSnippet(serverName string, launcher string) (string, error) {
 	return string(data), nil
 }
 
-func codexConfigSnippet(serverName string, launcher string) string {
+func codexConfigSnippet(serverName string, launcher launchSpec) string {
 	var b strings.Builder
 	fmt.Fprintf(&b, "[mcp_servers.%s]\n", serverName)
-	fmt.Fprintf(&b, "command = %s\n", strconv.Quote(shellLauncher))
-	fmt.Fprintf(&b, "args = [%s, %s]\n", strconv.Quote("-lc"), strconv.Quote(launcher))
+	fmt.Fprintf(&b, "command = %s\n", strconv.Quote(launcher.command))
+	args := make([]string, len(launcher.args))
+	for i, value := range launcher.args {
+		args[i] = strconv.Quote(value)
+	}
+	fmt.Fprintf(&b, "args = [%s]\n", strings.Join(args, ", "))
 	return b.String()
+}
+
+type launchSpec struct {
+	command string
+	args    []string
+}
+
+func clientLauncher(root, command string) (launchSpec, error) {
+	if runtime.GOOS == "windows" {
+		bin, err := windowsExecutable(command)
+		if err != nil {
+			return launchSpec{}, err
+		}
+		return launchSpec{bin, []string{"serve-stdio", root}}, nil
+	}
+	return launchSpec{shellLauncher, []string{"-lc", buildShellLauncher(root, command)}}, nil
+}
+
+// Keep executable and path separate. Clients start this process without a shell.
+func windowsExecutable(command string) (string, error) {
+	if strings.TrimSpace(command) == "" || strings.ContainsAny(command, "\x00\r\n\"") {
+		return "", errors.New("expected an executable path")
+	}
+	if filepath.Ext(command) == "" {
+		command += ".exe"
+	}
+	if !strings.EqualFold(filepath.Ext(command), ".exe") {
+		return "", errors.New("Windows requires an .exe, not a shell command")
+	}
+	return filepath.Abs(command)
 }
 
 // buildShellLauncher pins MCP_HTTP_MODE=stdio: an agent always talks to this
@@ -162,6 +206,9 @@ func defaultConfigCommand() string {
 	path, err := os.Executable()
 	if err != nil {
 		return "agent-memory-mcp"
+	}
+	if runtime.GOOS == "windows" {
+		return path
 	}
 	// Use the symlink path (e.g. /opt/homebrew/bin/agent-memory-mcp)
 	// instead of the resolved Cellar path, so hooks survive brew upgrades.

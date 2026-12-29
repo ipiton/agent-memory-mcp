@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 )
 
@@ -22,7 +23,10 @@ func runHooksConfig(args []string) error {
 		binaryPath = "agent-memory-mcp"
 	}
 
-	hooks := buildHooksConfig(binaryPath)
+	hooks, err := buildHooksConfig(binaryPath)
+	if err != nil {
+		return err
+	}
 
 	data, err := json.MarshalIndent(hooks, "", "  ")
 	if err != nil {
@@ -45,8 +49,9 @@ func runHooksConfig(args []string) error {
 }
 
 type hookEntry struct {
-	Type    string `json:"type"`
-	Command string `json:"command"`
+	Type    string   `json:"type"`
+	Command string   `json:"command"`
+	Args    []string `json:"args,omitempty"`
 }
 
 // hookGroup is one element of an event's array in settings.json. Claude Code skips
@@ -55,7 +60,31 @@ type hookGroup struct {
 	Hooks []hookEntry `json:"hooks"`
 }
 
-func buildHooksConfig(binaryPath string) map[string][]hookGroup {
+func buildHooksConfig(binaryPath string) (map[string][]hookGroup, error) {
+	if runtime.GOOS == "windows" {
+		bin, err := windowsExecutable(binaryPath)
+		if err != nil {
+			return nil, err
+		}
+		return nativeHooks(bin), nil
+	}
+	return shellHooks(binaryPath), nil
+}
+
+// Claude Code runs entries for one event concurrently. A single executable
+// must finish capture before asking the compiler to inspect pending work.
+func nativeHooks(bin string) map[string][]hookGroup {
+	command := func(args ...string) []hookGroup {
+		return []hookGroup{{Hooks: []hookEntry{{Type: "command", Command: bin, Args: args}}}}
+	}
+	return map[string][]hookGroup{
+		"SessionStart": command("context-inject", "--compile-after"),
+		"SessionEnd":   command("auto-capture", "--compile-after", "--hook-event"),
+		"PreCompact":   command("checkpoint", "--hook-event"),
+	}
+}
+
+func shellHooks(binaryPath string) map[string][]hookGroup {
 	bin := shellQuoteHooks(binaryPath)
 	command := func(format string) []hookGroup {
 		return []hookGroup{{Hooks: []hookEntry{{
