@@ -23,6 +23,28 @@ func (re *Engine) IndexDocuments(ctx context.Context) error {
 	re.indexMu.Lock()
 	defer re.indexMu.Unlock()
 
+	// Register under the same lock as BeginStop so it cannot miss a run
+	// entering between the stop check and publication of its cancel function.
+	re.mu.Lock()
+	select {
+	case <-re.stopWatcher:
+		re.mu.Unlock()
+		return context.Canceled
+	default:
+	}
+	ctx, cancel := context.WithCancel(ctx)
+	re.cancelIndex = cancel
+	re.mu.Unlock()
+	defer func() {
+		cancel()
+		re.mu.Lock()
+		re.cancelIndex = nil
+		re.mu.Unlock()
+	}()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
 	startTime := time.Now().UTC()
 	// Store the resolved root so retargeting a root symlink cannot authorize
 	// another tree's indexed text on the next server startup.
@@ -40,6 +62,9 @@ func (re *Engine) IndexDocuments(ctx context.Context) error {
 	const chunkerVersion = "skeleton-v2"
 
 	scan := re.docService.collectDocuments()
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 	allDocs := scan.documents
 
 	store := re.vecService.store
@@ -76,6 +101,8 @@ func (re *Engine) IndexDocuments(ctx context.Context) error {
 	if re.vecService.config.KeywordFallback && oldModel == "" && len(allDocs) > 0 {
 		model, err := re.vecService.detectModelID(ctx, probeText)
 		switch {
+		case ctx.Err() != nil:
+			return ctx.Err()
 		case err != nil:
 			re.logger.Warn("No embedding model available, indexing for keyword search only", zap.Error(err))
 			keywordOnly = true
@@ -270,6 +297,9 @@ func (re *Engine) IndexDocuments(ctx context.Context) error {
 		currentBatchModel := ""
 
 		for batchNum := 0; batchNum < totalBatches; batchNum++ {
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			start := batchNum * batchSize
 			end := start + batchSize
 			if end > len(toAdd) {

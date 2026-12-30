@@ -68,6 +68,7 @@ type rpcError struct {
 
 // MCPServer implements the MCP protocol server with RAG and memory capabilities.
 type MCPServer struct {
+	configMu          sync.RWMutex // independent of long-running RAG operations
 	config            config.Config
 	pathGuard         *paths.Guard
 	indexPathGuard    *paths.Guard // guarded by ragMu; configured index root
@@ -75,7 +76,7 @@ type MCPServer struct {
 	ragEngine         *rag.Engine
 	ragMu             sync.RWMutex // held for the lifetime of each RAG operation
 	shutdownOnce      sync.Once
-	closed            bool       // guarded by ragMu
+	closed            bool       // guarded by reloadMu
 	reloadMu          sync.Mutex // serializes full config reloads (watcher vs SIGHUP), M15
 	memoryStore       *memory.Store
 	embedder          embedder.Service
@@ -258,6 +259,8 @@ func RunHTTP(ctx context.Context, server *MCPServer, l *HTTPListener) error {
 	case err := <-l.errCh:
 		return fmt.Errorf("http server failed: %w", err)
 	case <-ctx.Done():
+		// Cancel indexing before HTTP shutdown waits for active handlers.
+		server.beginShutdown()
 		shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := l.server.Shutdown(shutdownCtx); err != nil {
@@ -437,15 +440,10 @@ func (s *MCPServer) hasRAGEngine() bool {
 	return s.ragEngine != nil
 }
 
-// configSnapshot returns a consistent copy of the effective config under the
-// ragMu read lock, honouring the write-barrier contract documented on
-// ReloadConfig.
-//
-// Request handlers and background jobs race with reloads. Callers already
-// holding ragMu must read s.config directly, not take a second read lock.
+// Config readers must not queue behind a reload draining the old engine.
 func (s *MCPServer) configSnapshot() config.Config {
-	s.ragMu.RLock()
-	defer s.ragMu.RUnlock()
+	s.configMu.RLock()
+	defer s.configMu.RUnlock()
 	return s.config
 }
 
@@ -467,7 +465,7 @@ func (s *MCPServer) ReloadFromFile(path string) error {
 	if err != nil {
 		return err
 	}
-	s.ReloadConfig(newCfg)
+	s.reloadConfigLocked(newCfg)
 	return nil
 }
 
@@ -475,18 +473,27 @@ func (s *MCPServer) ReloadFromFile(path string) error {
 // ReloadFromFile, so the watcher (which loads for change-detection) and the
 // SIGHUP handler never run a reload concurrently (Round 3 M15).
 func (s *MCPServer) ApplyReload(newCfg config.Config) {
-	s.reloadMu.Lock()
-	defer s.reloadMu.Unlock()
 	s.ReloadConfig(newCfg)
 }
 
-// ReloadConfig swaps the server's effective config and restarts the RAG engine.
-// Always updates s.config first so non-RAG-bound fields (e.g. TaskArchiveRoots)
-// reflect the new file even when RAG is disabled or fails to initialize. The
-// ragMu (RWMutex) doubles as the config write barrier — read paths that touch
-// s.config must take s.ragMu.RLock() if they require a consistent snapshot.
+// ReloadConfig swaps the effective config even if the new engine cannot start.
 func (s *MCPServer) ReloadConfig(newCfg config.Config) {
+	s.reloadMu.Lock()
+	defer s.reloadMu.Unlock()
+	s.reloadConfigLocked(newCfg)
+}
+
+// All engine replacements hold reloadMu. Signal the outgoing engine before
+// waiting for ragMu: an indexing call can hold a read lock while blocked on I/O.
+func (s *MCPServer) lockForRAGChange() {
+	if s.ragEngine != nil {
+		s.ragEngine.BeginStop()
+	}
 	s.ragMu.Lock()
+}
+
+func (s *MCPServer) reloadConfigLocked(newCfg config.Config) {
+	s.lockForRAGChange()
 	defer s.ragMu.Unlock()
 
 	if s.closed {
@@ -507,7 +514,10 @@ func (s *MCPServer) ReloadConfig(newCfg config.Config) {
 	if newCfg.RAG.IndexRoot != s.config.RAG.IndexRoot {
 		s.indexPathGuard = newIndexPathGuard(newCfg.RAG.IndexRoot, s.pathGuard)
 	}
+	// RAG readers also hold ragMu so the root and engine change together.
+	s.configMu.Lock()
 	s.config = newCfg
+	s.configMu.Unlock()
 
 	if s.ragEngine != nil {
 		s.ragEngine.Stop()
@@ -544,7 +554,17 @@ func (s *MCPServer) Shutdown() {
 	s.shutdownOnce.Do(s.shutdown)
 }
 
+func (s *MCPServer) beginShutdown() {
+	s.reloadMu.Lock()
+	defer s.reloadMu.Unlock()
+	s.closed = true
+	if s.ragEngine != nil {
+		s.ragEngine.BeginStop()
+	}
+}
+
 func (s *MCPServer) shutdown() {
+	s.beginShutdown()
 	if s.stewardScheduler != nil {
 		s.stewardScheduler.Stop()
 	}
@@ -557,14 +577,14 @@ func (s *MCPServer) shutdown() {
 	if s.sessionTracker != nil {
 		s.sessionTracker.Close()
 	}
-	// Schedulers can read config, so drain them before acquiring the write lock.
+	s.reloadMu.Lock()
 	s.ragMu.Lock()
-	s.closed = true
 	if s.ragEngine != nil {
 		s.ragEngine.Stop()
 		s.ragEngine = nil
 	}
 	s.ragMu.Unlock()
+	s.reloadMu.Unlock()
 	if s.memoryStore != nil {
 		if err := s.memoryStore.Close(); err != nil && s.fileLogger != nil {
 			s.fileLogger.Warn("Failed to close memory store", zap.Error(err))

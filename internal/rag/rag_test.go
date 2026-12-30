@@ -1382,6 +1382,7 @@ func TestStopDrainsBeforeClosingVectorStore(t *testing.T) {
 		}
 	}()
 	engine.Stop()
+	engine.Close()
 	engine.Stop()
 	if tracked.closed != 1 {
 		t.Fatalf("close calls: %d", tracked.closed)
@@ -1393,22 +1394,28 @@ func TestStopDrainsBeforeClosingVectorStore(t *testing.T) {
 
 type watcherEmbedder struct {
 	embedder.Service
-	started, release chan struct{}
+	started, release, cancelled chan struct{}
 }
 
-func (w watcherEmbedder) EmbedDetailed(context.Context, string) (*embedder.EmbeddingResult, error) {
+func (w watcherEmbedder) EmbedDetailed(ctx context.Context, _ string) (*embedder.EmbeddingResult, error) {
 	select {
 	case w.started <- struct{}{}:
 	default:
 	}
-	<-w.release
+	select {
+	case <-ctx.Done():
+		close(w.cancelled)
+		<-w.release // simulate cleanup after cancellation
+	case <-w.release:
+	}
 	return nil, errors.New("no test model")
 }
 
 func TestStopDrainsWatcherIndexing(t *testing.T) {
 	started := make(chan struct{}, 1)
 	release := make(chan struct{})
-	e := newKeywordOnlyEngine(t, watcherEmbedder{started: started, release: release}, true)
+	cancelled := make(chan struct{})
+	e := newKeywordOnlyEngine(t, watcherEmbedder{started: started, release: release, cancelled: cancelled}, true)
 	e.config.RAG.WatchInterval = 30 * time.Millisecond
 	e.config.RAG.DebounceDuration = time.Millisecond
 	e.bgWG.Add(1)
@@ -1427,6 +1434,12 @@ func TestStopDrainsWatcherIndexing(t *testing.T) {
 	stopped := make(chan struct{})
 	go func() { e.Stop(); close(stopped) }()
 	<-e.stopWatcher
+	select {
+	case <-cancelled:
+	case <-time.After(2 * time.Second):
+		close(release)
+		t.Fatal("Stop did not cancel watcher indexing")
+	}
 	select {
 	case <-stopped:
 		t.Error("Stop returned with watcher indexing still active")
