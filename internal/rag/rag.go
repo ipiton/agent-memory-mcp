@@ -150,6 +150,7 @@ type Engine struct {
 	indexMu         sync.Mutex
 	allowRootChange bool // guarded by indexMu; see checkIndexRoot
 	lastIndexCheck  time.Time
+	cancelIndex     context.CancelFunc // guarded by mu; indexMu allows only one active run
 	stopWatcher     chan struct{}
 	stopOnce        sync.Once
 	bgWG            sync.WaitGroup // tracks background goroutines for clean shutdown
@@ -436,29 +437,43 @@ func (re *Engine) SetReranker(r reranker.Reranker) {
 	}
 }
 
-// Stop gracefully stops the Engine, terminating the file watcher
-// and waiting for background goroutines to finish.
-func (re *Engine) Stop() {
-	if re != nil {
-		re.stopOnce.Do(func() {
-			close(re.stopWatcher)
-		})
-		re.bgWG.Wait()
+// BeginStop cancels active indexing and prevents queued runs from starting.
+// The owner must still call Stop once readers have drained.
+func (re *Engine) BeginStop() {
+	re.mu.Lock()
+	defer re.mu.Unlock()
+	select {
+	case <-re.stopWatcher:
+		return
+	default:
+		close(re.stopWatcher)
+	}
+	if re.cancelIndex != nil {
+		re.cancelIndex()
 	}
 }
 
-// Close stops the Engine and closes its index, waiting for the store's own
-// background work, such as the keyword index merge that follows an indexing
-// run. Stop alone leaves that work writing to the index directory. No call on
-// the Engine may be in progress or follow.
+// Stop gracefully stops the Engine, terminating the file watcher
+// and waiting for background goroutines before closing the vector store.
+func (re *Engine) Stop() {
+	if re != nil {
+		re.stopOnce.Do(func() {
+			re.BeginStop()
+			re.bgWG.Wait()
+			re.indexMu.Lock()
+			defer re.indexMu.Unlock()
+			if re.vecService != nil && re.vecService.store != nil {
+				if err := re.vecService.store.Close(); err != nil && re.logger != nil {
+					re.logger.Warn("Failed to close vector store", zap.Error(err))
+				}
+			}
+		})
+	}
+}
+
+// Close and Stop share the same drain and close the store exactly once.
 func (re *Engine) Close() {
-	if re == nil {
-		return
-	}
 	re.Stop()
-	if err := re.vecService.store.Close(); err != nil {
-		re.logger.Warn("Failed to close vector store", zap.Error(err))
-	}
 }
 
 // maxRerankTopN caps how many candidates we send to the reranker provider.

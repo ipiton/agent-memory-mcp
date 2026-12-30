@@ -34,3 +34,23 @@ func TestApplyReloadConcurrent(t *testing.T) {
 		t.Fatalf("config.MaxSearchResults = %d, want a single applied value in [10,29]", got)
 	}
 }
+
+func TestReloadCancelsIndexing(t *testing.T) {
+	s, cfg, _ := startBlockedIndexing(t)
+	cfg.RAG.Enabled = false
+	if !finishes(func() { s.ReloadConfig(cfg) }) {
+		t.Fatal("reload waited for the embedding service")
+	}
+	if s.hasRAGEngine() {
+		t.Fatal("reload did not disable RAG")
+	}
+}
+
+func TestConfigSnapshotIndependentOfRAG(t *testing.T) {
+	s := &MCPServer{}
+	s.ragMu.Lock()
+	defer s.ragMu.Unlock()
+	if !finishes(func() { s.configSnapshot() }) {
+		t.Fatal("config reader blocked on the engine lock")
+	}
+}

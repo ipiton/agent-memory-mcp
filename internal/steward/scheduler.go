@@ -34,10 +34,7 @@ type Scheduler struct {
 // It does not start automatically — call Start() when ready.
 func NewScheduler(service *Service, logger *zap.Logger) *Scheduler {
 	if logger == nil {
-		cfg := zap.NewProductionConfig()
-		cfg.Level = zap.NewAtomicLevelAt(zap.FatalLevel)
-		cfg.OutputPaths = []string{"/dev/null"}
-		logger, _ = cfg.Build()
+		logger = zap.NewNop()
 	}
 	return &Scheduler{
 		service: service,

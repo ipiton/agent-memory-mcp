@@ -63,7 +63,9 @@ func (s *MCPServer) callDocumentContext(args map[string]any) (any, *rpcError) {
 			return invalid(err.Error())
 		}
 	}
-	engine, guard, indexRoot := s.documentContextReader()
+	s.ragMu.RLock()
+	defer s.ragMu.RUnlock()
+	engine, guard, indexRoot := s.documentContextReaderLocked()
 	if guard == nil {
 		return nil, &rpcError{Code: rpcErrServerError, Message: "index path guard not available"}
 	}
@@ -109,9 +111,7 @@ func newIndexPathGuard(indexRoot string, repoGuard *paths.Guard) *paths.Guard {
 	return guard
 }
 
-func (s *MCPServer) documentContextReader() (*rag.Engine, *paths.Guard, string) {
-	s.ragMu.RLock()
-	defer s.ragMu.RUnlock()
+func (s *MCPServer) documentContextReaderLocked() (*rag.Engine, *paths.Guard, string) {
 	if s.config.RAG.IndexRoot != "" {
 		return s.ragEngine, s.indexPathGuard, s.config.RAG.IndexRoot
 	}

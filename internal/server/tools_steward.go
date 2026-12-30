@@ -161,7 +161,7 @@ func (s *MCPServer) callDriftScan(args map[string]any) (any, *rpcError) {
 		Scope:    driftScope,
 		Context:  memContext,
 		Service:  service,
-		RootPath: s.config.RootPath,
+		RootPath: s.configSnapshot().RootPath,
 	})
 	if err != nil {
 		return nil, &rpcError{Code: rpcErrServerError, Message: fmt.Sprintf("drift scan failed: %v", err)}
@@ -225,7 +225,7 @@ func (s *MCPServer) callVerifyEntry(args map[string]any) (any, *rpcError) {
 		Method:   method,
 		Status:   vStatus,
 		Note:     note,
-		RootPath: s.config.RootPath,
+		RootPath: s.configSnapshot().RootPath,
 	})
 	if err != nil {
 		return nil, &rpcError{Code: rpcErrServerError, Message: fmt.Sprintf("verify entry failed: %v", err)}

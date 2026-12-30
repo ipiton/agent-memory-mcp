@@ -28,7 +28,7 @@ func newTestServer(t *testing.T, authToken string) *MCPServer {
 }
 
 func buildMux(s *MCPServer) http.Handler {
-	mux := buildHTTPMux(s)
+	mux := buildHTTPMux(s, s.configSnapshot().HTTP)
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// httptest.NewRequest defaults to a Host no loopback client would send.
 		if r.Host == "example.com" {

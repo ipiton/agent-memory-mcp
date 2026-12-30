@@ -1352,3 +1352,103 @@ func TestIndexDocumentsReusesUnchangedChunks(t *testing.T) {
 		t.Fatal("revised section content not found in index after re-index")
 	}
 }
+
+type countingCloseStore struct {
+	vectorstore.Store
+	closed int
+}
+
+func (s *countingCloseStore) Close() error {
+	s.closed++
+	return s.Store.Close()
+}
+
+func TestStopDrainsBeforeClosingVectorStore(t *testing.T) {
+	store, err := vectorstore.NewSQLiteStore(filepath.Join(t.TempDir(), "vectors.db"), 2, zap.NewNop())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := store.SetMetadata("test", "ready"); err != nil {
+		t.Fatal(err)
+	}
+	tracked := &countingCloseStore{Store: store}
+	engine := &Engine{stopWatcher: make(chan struct{}), vecService: &vectorService{store: tracked}, logger: zap.NewNop()}
+	engine.bgWG.Add(1)
+	go func() {
+		defer engine.bgWG.Done()
+		<-engine.stopWatcher
+		if _, err := store.GetMetadata("test"); err != nil {
+			t.Errorf("closed before worker finished: %v", err)
+		}
+	}()
+	engine.Stop()
+	engine.Close()
+	engine.Stop()
+	if tracked.closed != 1 {
+		t.Fatalf("close calls: %d", tracked.closed)
+	}
+	if _, err := store.GetMetadata("test"); err == nil {
+		t.Fatal("database still open")
+	}
+}
+
+type watcherEmbedder struct {
+	embedder.Service
+	started, release, cancelled chan struct{}
+}
+
+func (w watcherEmbedder) EmbedDetailed(ctx context.Context, _ string) (*embedder.EmbeddingResult, error) {
+	select {
+	case w.started <- struct{}{}:
+	default:
+	}
+	select {
+	case <-ctx.Done():
+		close(w.cancelled)
+		<-w.release // simulate cleanup after cancellation
+	case <-w.release:
+	}
+	return nil, errors.New("no test model")
+}
+
+func TestStopDrainsWatcherIndexing(t *testing.T) {
+	started := make(chan struct{}, 1)
+	release := make(chan struct{})
+	cancelled := make(chan struct{})
+	e := newKeywordOnlyEngine(t, watcherEmbedder{started: started, release: release, cancelled: cancelled}, true)
+	e.config.RAG.WatchInterval = 30 * time.Millisecond
+	e.config.RAG.DebounceDuration = time.Millisecond
+	e.bgWG.Add(1)
+	go func() {
+		defer e.bgWG.Done()
+		e.startFileWatcher()
+	}()
+	select {
+	case <-started:
+	case <-time.After(5 * time.Second):
+		close(release)
+		e.Stop()
+		t.Fatal("watcher did not start indexing")
+	}
+
+	stopped := make(chan struct{})
+	go func() { e.Stop(); close(stopped) }()
+	<-e.stopWatcher
+	select {
+	case <-cancelled:
+	case <-time.After(2 * time.Second):
+		close(release)
+		t.Fatal("Stop did not cancel watcher indexing")
+	}
+	select {
+	case <-stopped:
+		t.Error("Stop returned with watcher indexing still active")
+	case <-time.After(50 * time.Millisecond):
+	}
+	close(release)
+	select {
+	case <-stopped:
+	case <-time.After(5 * time.Second):
+		t.Fatal("Stop did not drain the watcher")
+	}
+}

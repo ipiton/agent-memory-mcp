@@ -13,12 +13,13 @@ import (
 )
 
 func (s *MCPServer) callSemanticSearch(args map[string]any) (any, *rpcError) {
-	if err := s.requireRAGEngine(); err != nil {
+	if !s.hasRAGEngine() {
+		cfg := s.configSnapshot()
 		s.fileLogger.Warn("semantic_search called but RAG engine is not available",
-			zap.Bool("rag_enabled_in_config", s.config.RAG.Enabled),
-			zap.String("rag_index_path", s.config.RAG.IndexPath),
+			zap.Bool("rag_enabled_in_config", cfg.RAG.Enabled),
+			zap.String("rag_index_path", cfg.RAG.IndexPath),
 		)
-		return nil, err
+		return nil, &rpcError{Code: rpcErrServerError, Message: "RAG engine not available"}
 	}
 
 	query, rsErr := requiredString(args, "query")
@@ -33,21 +34,35 @@ func (s *MCPServer) callSemanticSearch(args map[string]any) (any, *rpcError) {
 	sourceType, _ := getString(args, "source_type")
 	debug, _ := getBool(args, "debug")
 
-	results, err := s.getRagEngine().Search(context.Background(), query, limit, sourceType, debug)
+	results, err := s.searchDocuments(context.Background(), query, limit, sourceType, debug)
 	if err != nil {
 		s.fileLogger.Error("search failed", zap.Error(err), zap.String("query", query))
 		return nil, &rpcError{Code: rpcErrServerError, Message: fmt.Sprintf("search failed: %v", err)}
 	}
 
+	if results == nil {
+		return nil, &rpcError{Code: rpcErrServerError, Message: "RAG engine not available"}
+	}
 	return toolResultText(s.formatSearchResults(results)), nil
 }
 
-func (s *MCPServer) callIndexDocuments(_ map[string]any) (any, *rpcError) {
-	if err := s.requireRAGEngine(); err != nil {
-		return nil, err
+// A reload must not close the old engine between lookup and use.
+func (s *MCPServer) searchDocuments(ctx context.Context, query string, limit int, sourceType string, debug bool) (*rag.SearchResponse, error) {
+	s.ragMu.RLock()
+	defer s.ragMu.RUnlock()
+	if s.ragEngine == nil {
+		return nil, nil
 	}
+	return s.ragEngine.Search(ctx, query, limit, sourceType, debug)
+}
 
-	engine := s.getRagEngine()
+func (s *MCPServer) callIndexDocuments(_ map[string]any) (any, *rpcError) {
+	s.ragMu.RLock()
+	defer s.ragMu.RUnlock()
+	engine := s.ragEngine
+	if engine == nil {
+		return nil, &rpcError{Code: rpcErrServerError, Message: "RAG engine not available"}
+	}
 	err := engine.IndexDocuments(context.Background())
 	if err != nil {
 		s.fileLogger.Error("document indexing failed", zap.Error(err))

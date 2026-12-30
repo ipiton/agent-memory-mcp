@@ -75,3 +75,50 @@ func TestTakenPortFailsBeforeStartup(t *testing.T) {
 		t.Fatal("ListenHTTP on a taken port succeeded")
 	}
 }
+
+func TestHTTPSetupDuringReload(t *testing.T) {
+	s := newTestServer(t, "test-token")
+	defer s.Shutdown()
+	cfg := s.configSnapshot()
+	cfg.HTTP.Mode = "http"
+	l, err := ListenHTTP(cfg)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// A reload between bind and handler installation must not remove auth.
+	cfg.HTTP.AuthToken = ""
+	s.ApplyReload(cfg)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for i := 0; i < 16; i++ {
+			s.ApplyReload(cfg)
+		}
+	}()
+	ctx, cancel := context.WithCancel(context.Background())
+	stopped := make(chan error, 1)
+	go func() { stopped <- RunHTTP(ctx, s, l) }()
+	defer func() {
+		cancel()
+		if err := <-stopped; err != nil {
+			t.Error(err)
+		}
+		<-done
+	}()
+
+	for range 200 {
+		resp, err := http.Get("http://" + l.listener.Addr().String() + "/health")
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		if resp.StatusCode == http.StatusServiceUnavailable {
+			continue
+		}
+		if resp.StatusCode != http.StatusUnauthorized {
+			t.Fatalf("unauthenticated health check returned %d, want 401", resp.StatusCode)
+		}
+		return
+	}
+	t.Fatal("HTTP handler never became ready")
+}

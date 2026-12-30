@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ipiton/agent-memory-mcp/internal/config"
 	"github.com/ipiton/agent-memory-mcp/internal/memory"
 	"github.com/ipiton/agent-memory-mcp/internal/userio"
 )
@@ -38,9 +39,9 @@ type consoleQueryResponse struct {
 	Results     any    `json:"results"`
 }
 
-func buildHTTPMux(server *MCPServer) http.Handler {
+func buildHTTPMux(server *MCPServer, cfg config.HTTPConfig) http.Handler {
 	mux := http.NewServeMux()
-	authToken := server.config.HTTP.AuthToken
+	authToken := cfg.AuthToken
 
 	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
 		// CORS: deny cross-origin by default
@@ -101,7 +102,7 @@ func buildHTTPMux(server *MCPServer) http.Handler {
 		store := server.getMemoryStore()
 		writeJSON(w, http.StatusOK, map[string]any{
 			"status":           "ok",
-			"rag_available":    server.getRagEngine() != nil,
+			"rag_available":    server.hasRAGEngine(),
 			"memory_available": store != nil,
 			"memory_ready":     store != nil && store.CacheReady(),
 		})
@@ -158,8 +159,7 @@ func buildHTTPMux(server *MCPServer) http.Handler {
 
 		switch strings.ToLower(strings.TrimSpace(req.Mode)) {
 		case "", "documents", "document", "search":
-			ragEngine := server.getRagEngine()
-			if ragEngine == nil {
+			if !server.hasRAGEngine() {
 				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "RAG engine not available"})
 				return
 			}
@@ -167,9 +167,13 @@ func buildHTTPMux(server *MCPServer) http.Handler {
 				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "query is required"})
 				return
 			}
-			results, err := ragEngine.Search(r.Context(), req.Query, req.Limit, req.SourceType, req.Debug)
+			results, err := server.searchDocuments(r.Context(), req.Query, req.Limit, req.SourceType, req.Debug)
 			if err != nil {
 				writeJSON(w, http.StatusBadRequest, map[string]any{"error": err.Error()})
+				return
+			}
+			if results == nil {
+				writeJSON(w, http.StatusServiceUnavailable, map[string]any{"error": "RAG engine not available"})
 				return
 			}
 			writeJSON(w, http.StatusOK, consoleQueryResponse{
@@ -230,7 +234,7 @@ func buildHTTPMux(server *MCPServer) http.Handler {
 		}
 	})
 
-	return requireTrustedOrigin(server, mux)
+	return requireTrustedOrigin(server, cfg, mux)
 }
 
 // mcpSessionIDHeader is the MCP Streamable HTTP session header.

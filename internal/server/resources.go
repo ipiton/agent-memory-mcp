@@ -99,7 +99,7 @@ func (s *MCPServer) handleResourcesRead(params json.RawMessage) (any, *rpcError)
 	}
 
 	if info.IsDir() {
-		listing, err := listDirectory(abs, s.config.MaxDepth, s.pathGuard)
+		listing, err := listDirectory(abs, s.configSnapshot().MaxDepth, s.pathGuard)
 		if err != nil {
 			rErr = &rpcError{Code: rpcErrInternalError, Message: "failed to list directory", Data: err.Error()}
 			return nil, rErr
@@ -113,7 +113,7 @@ func (s *MCPServer) handleResourcesRead(params json.RawMessage) (any, *rpcError)
 		}}, nil
 	}
 
-	content, _, err := search.ReadTextFile(abs, 0, s.config.MaxFileBytes, info.Size())
+	content, _, err := search.ReadTextFile(abs, 0, s.configSnapshot().MaxFileBytes, info.Size())
 	if err != nil {
 		rErr = &rpcError{Code: rpcErrInternalError, Message: err.Error()}
 		return nil, rErr

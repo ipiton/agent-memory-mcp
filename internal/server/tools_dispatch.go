@@ -87,7 +87,7 @@ var coreTools = map[string]bool{
 }
 
 func (s *MCPServer) toolInProfile(name string) bool {
-	return s.config.ToolProfile != config.ToolProfileCore || coreTools[name]
+	return s.configSnapshot().ToolProfile != config.ToolProfileCore || coreTools[name]
 }
 
 type toolHandler func(args map[string]any) (any, *rpcError)
@@ -184,7 +184,7 @@ func (s *MCPServer) handleToolsCall(params json.RawMessage, client string) (any,
 		return nil, rErr
 	}
 	if !s.toolInProfile(name) {
-		rErr := &rpcError{Code: rpcErrMethodNotFound, Message: fmt.Sprintf("tool %s is not in the %s profile; set MCP_TOOL_PROFILE=%s to use it", name, s.config.ToolProfile, config.ToolProfileFull)}
+		rErr := &rpcError{Code: rpcErrMethodNotFound, Message: fmt.Sprintf("tool %s is not in the %s profile; set MCP_TOOL_PROFILE=%s to use it", name, s.configSnapshot().ToolProfile, config.ToolProfileFull)}
 		s.logToolEvent(name, req.Arguments, start, rErr)
 		return nil, rErr
 	}

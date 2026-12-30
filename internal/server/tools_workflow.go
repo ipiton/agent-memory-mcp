@@ -210,14 +210,10 @@ func (s *MCPServer) callSearchRunbooks(args map[string]any) (any, *rpcError) {
 		memoryResults = filterMemorySearchResults(results, service, requiredTags, limit)
 	}
 
-	var docResults *rag.SearchResponse
-	if re := s.getRagEngine(); re != nil {
-		searchQuery := mergeQueryWithService(query, service)
-		results, err := re.Search(ctx, searchQuery, limit, "runbook", debug)
-		if err != nil {
-			return nil, &rpcError{Code: rpcErrServerError, Message: "runbook document search failed", Data: err.Error()}
-		}
-		docResults = results
+	searchQuery := mergeQueryWithService(query, service)
+	docResults, err := s.searchDocuments(ctx, searchQuery, limit, "runbook", debug)
+	if err != nil {
+		return nil, &rpcError{Code: rpcErrServerError, Message: "runbook document search failed", Data: err.Error()}
 	}
 
 	return toolResultText(s.formatWorkflowSearch("Runbook search", query, memContext, service, memoryResults, docResults, "Memory runbooks", "Indexed runbook docs")), nil
@@ -249,21 +245,17 @@ func (s *MCPServer) callRecallSimilarIncidents(args map[string]any) (any, *rpcEr
 		memoryResults = filterMemorySearchResults(results, service, requiredTags, limit)
 	}
 
-	var docResults *rag.SearchResponse
-	if re := s.getRagEngine(); re != nil {
-		searchQuery := mergeQueryWithService(query, service)
-		results, err := re.Search(ctx, searchQuery, limit, "postmortem", debug)
-		if err != nil {
-			return nil, &rpcError{Code: rpcErrServerError, Message: "postmortem document search failed", Data: err.Error()}
-		}
-		docResults = results
+	searchQuery := mergeQueryWithService(query, service)
+	docResults, err := s.searchDocuments(ctx, searchQuery, limit, "postmortem", debug)
+	if err != nil {
+		return nil, &rpcError{Code: rpcErrServerError, Message: "postmortem document search failed", Data: err.Error()}
 	}
 
 	return toolResultText(s.formatWorkflowSearch("Similar incidents", query, memContext, service, memoryResults, docResults, "Incident memories", "Indexed postmortems")), nil
 }
 
 func (s *MCPServer) callSummarizeProjectContext(args map[string]any) (any, *rpcError) {
-	if s.memoryStore == nil && s.getRagEngine() == nil {
+	if s.memoryStore == nil && !s.hasRAGEngine() {
 		return nil, &rpcError{Code: rpcErrServerError, Message: "no memory or RAG backend available"}
 	}
 
@@ -319,9 +311,9 @@ func (s *MCPServer) callSummarizeProjectContext(args map[string]any) (any, *rpcE
 	}
 
 	var relatedDocs *rag.SearchResponse
-	if re := s.getRagEngine(); focus != "" && re != nil {
+	if focus != "" {
 		searchQuery := mergeQueryWithService(focus, service)
-		results, err := re.Search(ctx, searchQuery, limit, "", false)
+		results, err := s.searchDocuments(ctx, searchQuery, limit, "", false)
 		if err != nil {
 			return nil, &rpcError{Code: rpcErrServerError, Message: "project context search failed", Data: err.Error()}
 		}

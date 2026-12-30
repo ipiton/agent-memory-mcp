@@ -342,12 +342,8 @@ func OpenStoreDeferred(dbPath string, embedder embedder.Service, logger *zap.Log
 // openStore opens the database and brings its schema up to date. The cache is
 // left empty and no worker is running yet.
 func openStore(dbPath string, embedder embedder.Service, logger *zap.Logger) (*Store, error) {
-	// Create nop logger if not provided
 	if logger == nil {
-		config := zap.NewProductionConfig()
-		config.Level = zap.NewAtomicLevelAt(zap.FatalLevel)
-		config.OutputPaths = []string{"/dev/null"}
-		logger, _ = config.Build()
+		logger = zap.NewNop()
 	}
 
 	// T175: a start under memory pressure once took 11 minutes and nothing said
