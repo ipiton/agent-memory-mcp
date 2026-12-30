@@ -11,6 +11,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/ipiton/agent-memory-mcp/internal/config"
 	"github.com/ipiton/agent-memory-mcp/internal/memory"
 	"github.com/ipiton/agent-memory-mcp/internal/userio"
 )
@@ -38,9 +39,9 @@ type consoleQueryResponse struct {
 	Results     any    `json:"results"`
 }
 
-func buildHTTPMux(server *MCPServer) http.Handler {
+func buildHTTPMux(server *MCPServer, cfg config.HTTPConfig) http.Handler {
 	mux := http.NewServeMux()
-	authToken := server.config.HTTP.AuthToken
+	authToken := cfg.AuthToken
 
 	mux.HandleFunc("/mcp", func(w http.ResponseWriter, r *http.Request) {
 		// CORS: deny cross-origin by default
@@ -233,7 +234,7 @@ func buildHTTPMux(server *MCPServer) http.Handler {
 		}
 	})
 
-	return requireTrustedOrigin(server, mux)
+	return requireTrustedOrigin(server, cfg, mux)
 }
 
 // mcpSessionIDHeader is the MCP Streamable HTTP session header.

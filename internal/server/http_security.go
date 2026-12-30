@@ -40,31 +40,31 @@ func validateHTTPExposure(cfg config.Config) error {
 	)
 }
 
-func logHTTPExposurePolicy(server *MCPServer) {
+func logHTTPExposurePolicy(server *MCPServer, cfg config.HTTPConfig) {
 	if server.fileLogger == nil {
 		return
 	}
 
-	host := strings.TrimSpace(server.config.HTTP.Host)
+	host := strings.TrimSpace(cfg.Host)
 	if host == "" {
 		host = "127.0.0.1"
 	}
 
 	switch {
-	case strings.TrimSpace(server.config.HTTP.AuthToken) != "":
+	case strings.TrimSpace(cfg.AuthToken) != "":
 		server.fileLogger.Info("HTTP authentication enabled",
 			zap.String("host", host),
-			zap.Int("port", server.config.HTTP.Port),
+			zap.Int("port", cfg.Port),
 		)
-	case server.config.HTTP.InsecureAllowUnauthenticated:
+	case cfg.InsecureAllowUnauthenticated:
 		server.fileLogger.Warn("HTTP server explicitly allows unauthenticated access on configured host",
 			zap.String("host", host),
-			zap.Int("port", server.config.HTTP.Port),
+			zap.Int("port", cfg.Port),
 		)
 	case isLoopbackHost(host):
 		server.fileLogger.Info("HTTP server running without auth on loopback-only bind",
 			zap.String("host", host),
-			zap.Int("port", server.config.HTTP.Port),
+			zap.Int("port", cfg.Port),
 		)
 	}
 }
@@ -75,8 +75,8 @@ func logHTTPExposurePolicy(server *MCPServer) {
 // open loopback bind the Host must be a loopback name too. With a token that
 // page has nothing to send, and a reverse proxy may forward a public Host.
 // An Origin, when present, must name the Host; non-browser clients send none.
-func requireTrustedOrigin(server *MCPServer, next http.Handler) http.Handler {
-	checkHost := isLoopbackHost(server.config.HTTP.Host) && strings.TrimSpace(server.config.HTTP.AuthToken) == ""
+func requireTrustedOrigin(server *MCPServer, cfg config.HTTPConfig, next http.Handler) http.Handler {
+	checkHost := isLoopbackHost(cfg.Host) && strings.TrimSpace(cfg.AuthToken) == ""
 
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		reason := ""

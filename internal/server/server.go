@@ -199,6 +199,8 @@ func serveStdio(start *StdioStart, in io.Reader, out io.Writer) error {
 // indexes and loading the memory cache took 11 minutes on a machine out of memory,
 // and a closed port for that long cannot be told from a dead service.
 type HTTPListener struct {
+	// Keep the policy validated for this bind even if a reload races startup.
+	cfg      config.HTTPConfig
 	listener net.Listener
 	server   *http.Server
 	handler  atomic.Pointer[http.Handler]
@@ -217,7 +219,7 @@ func ListenHTTP(cfg config.Config) (*HTTPListener, error) {
 		return nil, fmt.Errorf("http server failed: %w", err)
 	}
 
-	l := &HTTPListener{listener: listener, errCh: make(chan error, 1)}
+	l := &HTTPListener{cfg: cfg.HTTP, listener: listener, errCh: make(chan error, 1)}
 	var starting http.Handler = http.HandlerFunc(serveStarting)
 	l.handler.Store(&starting)
 	l.server = &http.Server{
@@ -246,12 +248,12 @@ func serveStarting(w http.ResponseWriter, _ *http.Request) {
 // RunHTTP serves server on the listener, blocking until ctx is cancelled
 // and then gracefully shutting down.
 func RunHTTP(ctx context.Context, server *MCPServer, l *HTTPListener) error {
-	var mux http.Handler = buildHTTPMux(server)
-	logHTTPExposurePolicy(server)
+	var mux http.Handler = buildHTTPMux(server, l.cfg)
+	logHTTPExposurePolicy(server, l.cfg)
 
 	server.fileLogger.Info("Starting HTTP server",
 		zap.String("address", l.server.Addr),
-		zap.String("mode", server.configSnapshot().HTTP.Mode),
+		zap.String("mode", l.cfg.Mode),
 	)
 	l.handler.Store(&mux)
 
