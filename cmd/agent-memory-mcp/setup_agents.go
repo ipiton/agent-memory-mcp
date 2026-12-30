@@ -63,6 +63,9 @@ var agentTargets = []agentTarget{
 		ManualHint: "agent-memory-mcp config opencode, then paste the entry by hand"},
 	{Name: "vscode", Label: "VS Code (Copilot)", Format: formatVSCode,
 		Path: func(home, goos string) string {
+			if goos == "windows" {
+				return filepath.Join(roamingAppData(home), "Code", "User", "mcp.json")
+			}
 			if goos == "darwin" {
 				return filepath.Join(home, "Library", "Application Support", "Code", "User", "mcp.json")
 			}
@@ -71,6 +74,13 @@ var agentTargets = []agentTarget{
 		ManualHint: "code --add-mcp '{\"name\":\"<name>\",...}'"},
 	{Name: "windsurf", Label: "Windsurf", Format: formatMCPServers,
 		Path: func(home, _ string) string { return filepath.Join(home, ".codeium", "windsurf", "mcp_config.json") }},
+}
+
+func roamingAppData(home string) string {
+	if dir := os.Getenv("APPDATA"); filepath.IsAbs(dir) {
+		return dir
+	}
+	return filepath.Join(home, "AppData", "Roaming")
 }
 
 // openCodeConfigPath is the global OpenCode config, same on macOS and Linux.
@@ -127,7 +137,7 @@ var serverNamePattern = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
 
 type agentSetupOptions struct {
 	ServerName string
-	Launcher   string // shell line run by /bin/sh -lc
+	Launcher   launchSpec
 	Yes        bool
 	Force      bool
 	Now        time.Time
@@ -178,9 +188,13 @@ func runSetupAgent(name string, args []string) error {
 		return fmt.Errorf("cannot determine home directory: %w", err)
 	}
 
+	launcher, err := clientLauncher(projectRoot, *command)
+	if err != nil {
+		return err
+	}
 	result, err := setupAgent(target, home, runtime.GOOS, agentSetupOptions{
 		ServerName: *serverName,
-		Launcher:   buildShellLauncher(projectRoot, *command),
+		Launcher:   launcher,
 		Yes:        *yes,
 		Force:      *force,
 		Now:        time.Now(),
@@ -238,6 +252,22 @@ func prefixLines(prefix, text string) string {
 // setupAgent computes the change and, with Yes, writes it.
 func setupAgent(target agentTarget, home, goos string, opts agentSetupOptions) (agentSetupResult, error) {
 	path := target.Path(home, goos)
+	if goos == "windows" && target.Name == "claude-code" {
+		if dir := os.Getenv("CLAUDE_CONFIG_DIR"); dir != "" {
+			if !filepath.IsAbs(dir) {
+				return agentSetupResult{}, errors.New("CLAUDE_CONFIG_DIR must be absolute")
+			}
+			path = filepath.Join(dir, ".claude.json")
+		}
+	}
+	if goos == "windows" && target.Name == "codex" {
+		if dir := os.Getenv("CODEX_HOME"); dir != "" {
+			if !filepath.IsAbs(dir) {
+				return agentSetupResult{}, errors.New("CODEX_HOME must be absolute")
+			}
+			path = filepath.Join(dir, "config.toml")
+		}
+	}
 	result := agentSetupResult{Path: path}
 
 	original, err := os.ReadFile(path)
@@ -246,11 +276,12 @@ func setupAgent(target agentTarget, home, goos string, opts agentSetupOptions) (
 		return result, fmt.Errorf("reading %s: %w", path, err)
 	}
 
+	body := bytes.TrimPrefix(original, []byte("\xef\xbb\xbf"))
 	var updated []byte
 	if target.Format == formatCodexTOML {
-		updated, result.Action, result.Old, result.New, err = applyCodexEntry(original, opts)
+		updated, result.Action, result.Old, result.New, err = applyCodexEntry(body, opts)
 	} else {
-		updated, result.Action, result.Old, result.New, err = applyJSONEntry(target, original, opts)
+		updated, result.Action, result.Old, result.New, err = applyJSONEntry(target, body, opts)
 	}
 	if err != nil {
 		if target.ManualHint != "" {
@@ -270,9 +301,9 @@ func setupAgent(target agentTarget, home, goos string, opts agentSetupOptions) (
 		if info, statErr := os.Stat(path); statErr == nil {
 			mode = info.Mode().Perm()
 		}
-		result.Backup = fmt.Sprintf("%s.bak-agent-memory-%s", path, opts.Now.Format("20060102-150405"))
-		if err := os.WriteFile(result.Backup, original, mode); err != nil {
-			return result, fmt.Errorf("writing backup %s: %w", result.Backup, err)
+		result.Backup, err = backupConfig(path, original, mode, opts.Now)
+		if err != nil {
+			return result, err
 		}
 	}
 	if err := writeFileAtomic(path, updated, mode); err != nil {
@@ -282,7 +313,32 @@ func setupAgent(target agentTarget, home, goos string, opts agentSetupOptions) (
 	return result, nil
 }
 
+// Never overwrite an earlier backup, even on two updates in the same second.
+func backupConfig(path string, original []byte, mode os.FileMode, now time.Time) (string, error) {
+	file, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".bak-agent-memory-"+now.Format("20060102-150405")+"-*")
+	if err != nil {
+		return "", err
+	}
+	if err = file.Chmod(mode); err == nil {
+		_, err = file.Write(original)
+	}
+	if err = errors.Join(err, file.Close()); err != nil {
+		return "", fmt.Errorf("writing backup %s: %w", file.Name(), err)
+	}
+	return file.Name(), nil
+}
+
 func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
+	// Replace the target, not a settings symlink managed by the user.
+	if info, err := os.Lstat(path); err == nil && info.Mode()&os.ModeSymlink != 0 {
+		target, err := filepath.EvalSymlinks(path)
+		if err != nil {
+			return fmt.Errorf("resolving settings link: %w", err)
+		}
+		path = target
+	} else if err != nil && !os.IsNotExist(err) {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return fmt.Errorf("creating directory: %w", err)
 	}
@@ -309,15 +365,18 @@ func writeFileAtomic(path string, data []byte, mode os.FileMode) error {
 }
 
 // launchEntry is the entry this binary writes, as a generic JSON object.
-func launchEntry(target agentTarget, launcher string) map[string]any {
-	args := []any{"-lc", launcher}
+func launchEntry(target agentTarget, launcher launchSpec) map[string]any {
+	args := make([]any, len(launcher.args))
+	for i, arg := range launcher.args {
+		args[i] = arg
+	}
 	switch target.Format {
 	case formatOpenCode:
-		return map[string]any{"type": "local", "command": []any{shellLauncher, "-lc", launcher}, "enabled": true}
+		return map[string]any{"type": "local", "command": append([]any{launcher.command}, args...), "enabled": true}
 	case formatVSCode:
-		return map[string]any{"type": "stdio", "command": shellLauncher, "args": args}
+		return map[string]any{"type": "stdio", "command": launcher.command, "args": args}
 	default:
-		entry := map[string]any{"command": shellLauncher, "args": args}
+		entry := map[string]any{"command": launcher.command, "args": args}
 		if target.TypeField != "" {
 			entry["type"] = target.TypeField
 		}
@@ -564,7 +623,8 @@ func applyCodexEntry(original []byte, opts agentSetupOptions) ([]byte, string, s
 		if key != "command" && key != "args" {
 			continue
 		}
-		if strings.Count(lines[i], "[") != strings.Count(lines[i], "]") {
+		_, value, _ := strings.Cut(lines[i], "=")
+		if strings.HasPrefix(strings.TrimSpace(value), "[") && !strings.HasSuffix(strings.TrimSpace(value), "]") {
 			return nil, "", "", "", fmt.Errorf("server %q has a multi-line %s value; edit it by hand", opts.ServerName, key)
 		}
 		found[key] = i

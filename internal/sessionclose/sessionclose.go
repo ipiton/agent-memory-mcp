@@ -412,8 +412,7 @@ func (s *Service) findConsolidationTarget(ctx context.Context, mem *memory.Memor
 // isTerminalRecord reports whether m is a session-terminal episodic that T71
 // deduplicates (session summary, "Task complete:" / "Session close" record).
 // Session checkpoints are intra-session ticks with their own dedup gate (T45),
-// so they are excluded. The classification lives in the memory package so the
-// steward's T72 contradiction-suppression guard reuses the exact same rule.
+// so they are excluded. The classification lives in the memory package.
 func isTerminalRecord(m *memory.Memory) bool {
 	return memory.IsTerminalRecord(m)
 }

@@ -11,7 +11,7 @@ import (
 // seedSyntheticCorpus populates store with n synthetic memories spread
 // across types/services/contexts to exercise the steward scanners
 // realistically. ~10% canonical, ~10% archived (superseded), ~10% with
-// embeddings to stress scanSemanticConflicts.
+// embeddings.
 func seedSyntheticCorpus(b *testing.B, store *memory.Store, n int) {
 	b.Helper()
 	ctx := context.Background()
@@ -32,7 +32,7 @@ func seedSyntheticCorpus(b *testing.B, store *memory.Store, n int) {
 			m.Metadata["knowledge_layer"] = "canonical"
 		}
 		if i%10 == 1 {
-			// Drift dummy embedding for ~10% to exercise scanSemanticConflicts.
+			// Dummy embedding for ~10% of the corpus.
 			emb := make([]float32, 8)
 			for k := range emb {
 				emb[k] = float32(i%7) / 10.0

@@ -7,6 +7,32 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Fixed
+
+- The Claude Code plugin reports a failed download of the server as a download error on macOS 27. The system `curl` returns success for some failed transfers when `--retry` is used, so the message was a checksum mismatch.
+
+## [0.21.0] - 2026-12-29
+
+### Added
+
+- The binary builds and runs natively on Windows. `setup` and the seven `setup <agent>` targets write commands that start the executable directly, without a POSIX shell, through the new `serve-stdio <dir>` command. See [Windows](INSTALLATION.md#windows). Release archives still cover macOS and Linux only: on Windows, build it with `go build ./cmd/agent-memory-mcp`. The Claude Code plugin does not support Windows yet.
+
+### Changed
+
+- `MCP_TASK_ARCHIVE_ROOTS` and `--roots` are split the way the operating system splits `PATH`: a semicolon on Windows, still a colon on macOS and Linux.
+- Checking a large corpus for changes no longer reads every file. The server remembers each file's modification time and size and reads, redacts and splits only new or changed files, so `index_documents` and the periodic check are fast when little has changed. On a 12,585-file corpus a repeated scan went from 21 s to 0.1 s. The first scan after a start or a config reload is still full. A file replaced with one of the same size and modification time is noticed after the next restart.
+- Document search no longer ranks recently modified files higher. The boost used the file's modification time, which a clone or checkout resets, so the same repository could rank differently on two machines. On 313 questions over a 12,585-file corpus the average did not move (MRR 0.5244 before, 0.5240 after). The debug field `recency_boost` is gone; `last_modified` and the displayed `freshness` are still returned.
+
+### Removed
+
+- `steward_run` no longer runs the pairwise contradiction scan. It could only see pairs that were already resolved, and resolving a pair archives the old entry, which the scan skips: on a live bank it found nothing in 172 million pairs. The `semantic_conflicts` scope, the `flag_contradiction` action and the `contradictions_found` counter are gone. Conflicts between canonical entries and between statuses are still reported, and existing `contradiction_candidate` inbox items can still be resolved.
+
+### Fixed
+
+- Session start no longer injects knowledge that was explicitly superseded.
+- The `SessionEnd` summary is kept when a `PreCompact` checkpoint already captured the same transcript.
+- When Ollama cannot be reached, a connection that times out is no longer retried, just as a refused one was not. A slow answer after connecting and HTTP 503 are still retried.
+
 ## [0.20.0] - 2026-12-13
 
 ### Added

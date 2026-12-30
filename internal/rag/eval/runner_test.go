@@ -91,15 +91,17 @@ func TestRetrievalEval(t *testing.T) {
 
 // TestRetrievalEvalIgnoresCheckout is the T193 regression: the same corpus
 // under two roots, one with fresh mtimes and one with the old, uneven mtimes a
-// long-lived clone has, must rank identically. Before the harness pinned
-// mtimes, the second copy scored MRR 0.9091 against the first copy's 0.8788.
+// long-lived clone has, must rank identically. While the server had a
+// recency boost, the second copy scored MRR 0.9091 against the first copy's
+// 0.8788; T194 removed the boost.
 func TestRetrievalEvalIgnoresCheckout(t *testing.T) {
-	old := time.Date(2026, 4, 27, 21, 51, 40, 0, time.UTC)
+	// Relative ages: fixed dates drift out of any recency window over time.
+	old := time.Now().AddDate(-1, 0, 0)
 	copies := map[string]func(rel string) time.Time{
 		filepath.Join(t.TempDir(), "fresh", "corpus"): func(string) time.Time { return time.Now() },
 		filepath.Join(t.TempDir(), "a", "long", "lived", "clone", "corpus"): func(rel string) time.Time {
 			if strings.HasPrefix(rel, "registers") {
-				return old.AddDate(0, 6, 0)
+				return time.Now().AddDate(0, 0, -1)
 			}
 			return old
 		},

@@ -28,7 +28,7 @@ func TestSearchSemanticForEvalUsesPerCallMode(t *testing.T) {
 	}
 	for _, row := range result.Results {
 		score := row.Debug.Breakdown
-		if score.KeywordRaw != 0 || score.RecencyBoost != 0 || score.SourceBoost != 0 || score.ConfidenceBoost != 0 {
+		if score.KeywordRaw != 0 || score.SourceBoost != 0 || score.ConfidenceBoost != 0 {
 			t.Fatalf("nonsemantic score contribution = %+v", score)
 		}
 	}

@@ -2,9 +2,29 @@ package main
 
 import (
 	"encoding/json"
+	"os"
+	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
+
+func expectedLauncher(t *testing.T, command string) launchSpec {
+	t.Helper()
+	root, err := filepath.Abs("/tmp/project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		bin, err := filepath.Abs(command + ".exe")
+		if err != nil {
+			t.Fatal(err)
+		}
+		return launchSpec{bin, []string{"serve-stdio", root}}
+	}
+	return launchSpec{shellLauncher, []string{"-lc", "cd '" + root + "' && MCP_HTTP_MODE=stdio exec '" + command + "'"}}
+}
 
 func TestGenerateClientConfigClaudeDesktop(t *testing.T) {
 	snippet, configPath, err := generateClientConfig("claude-desktop", clientConfigOptions{
@@ -15,7 +35,11 @@ func TestGenerateClientConfigClaudeDesktop(t *testing.T) {
 	if err != nil {
 		t.Fatalf("generateClientConfig: %v", err)
 	}
-	if configPath != "~/Library/Application Support/Claude/claude_desktop_config.json" {
+	wantPath := "~/Library/Application Support/Claude/claude_desktop_config.json"
+	if runtime.GOOS == "windows" {
+		wantPath = filepath.Join(roamingAppData(os.Getenv("USERPROFILE")), "Claude", "claude_desktop_config.json")
+	}
+	if configPath != wantPath {
 		t.Fatalf("configPath = %q", configPath)
 	}
 
@@ -28,16 +52,17 @@ func TestGenerateClientConfigClaudeDesktop(t *testing.T) {
 	}
 
 	server := payload["mcpServers"]["memory"]
-	if server.Command != shellLauncher {
-		t.Fatalf("command = %q, want %q", server.Command, shellLauncher)
+	expected := expectedLauncher(t, "/usr/local/bin/agent-memory-mcp")
+	if server.Command != expected.command {
+		t.Fatalf("command = %q, want %q", server.Command, expected.command)
 	}
 	if len(server.Args) != 2 {
 		t.Fatalf("args len = %d, want 2", len(server.Args))
 	}
-	if server.Args[0] != "-lc" {
-		t.Fatalf("args[0] = %q, want -lc", server.Args[0])
+	if server.Args[0] != expected.args[0] {
+		t.Fatalf("args[0] = %q, want %q", server.Args[0], expected.args[0])
 	}
-	if want := "cd '/tmp/project' && MCP_HTTP_MODE=stdio exec '/usr/local/bin/agent-memory-mcp'"; server.Args[1] != want {
+	if want := expected.args[1]; server.Args[1] != want {
 		t.Fatalf("args[1] = %q, want %q", server.Args[1], want)
 	}
 }
@@ -69,7 +94,8 @@ func TestGenerateClientConfigOpenCode(t *testing.T) {
 		t.Fatalf("json.Unmarshal: %v\n%s", err, snippet)
 	}
 	server := payload.MCP["memory"]
-	want := []string{shellLauncher, "-lc", "cd '/tmp/project' && MCP_HTTP_MODE=stdio exec '/usr/local/bin/agent-memory-mcp'"}
+	expected := expectedLauncher(t, "/usr/local/bin/agent-memory-mcp")
+	want := append([]string{expected.command}, expected.args...)
 	if server.Type != "local" || !server.Enabled || strings.Join(server.Command, "\x00") != strings.Join(want, "\x00") {
 		t.Fatalf("server = %+v, want local, enabled, command %q", server, want)
 	}
@@ -79,13 +105,14 @@ func TestGenerateClientConfigOpenCode(t *testing.T) {
 	target, _ := findAgentTarget("opencode")
 	home := t.TempDir()
 	writeFixture(t, target.Path(home, "linux"), snippet)
-	r, err := setupAgent(target, home, "linux", agentSetupOptions{ServerName: "memory", Launcher: want[2]})
+	r, err := setupAgent(target, home, "linux", agentSetupOptions{ServerName: "memory", Launcher: expected})
 	if err != nil || r.Action != "unchanged" {
 		t.Fatalf("setup on the pasted snippet = %+v, %v; want unchanged", r, err)
 	}
 }
 
 func TestGenerateClientConfigCodex(t *testing.T) {
+	t.Setenv("CODEX_HOME", "")
 	snippet, configPath, err := generateClientConfig("codex", clientConfigOptions{
 		ServerName:  "memory",
 		ProjectRoot: "/tmp/project",
@@ -101,10 +128,11 @@ func TestGenerateClientConfigCodex(t *testing.T) {
 	if !strings.Contains(snippet, `[mcp_servers.memory]`) {
 		t.Fatalf("snippet = %q, want mcp_servers section", snippet)
 	}
-	if !strings.Contains(snippet, `command = "/bin/sh"`) {
-		t.Fatalf("snippet = %q, want shell command", snippet)
+	expected := expectedLauncher(t, "agent-memory-mcp")
+	if !strings.Contains(snippet, "command = "+strconv.Quote(expected.command)) {
+		t.Fatalf("snippet = %q, want launcher command", snippet)
 	}
-	if !strings.Contains(snippet, `args = ["-lc", "cd '/tmp/project' && MCP_HTTP_MODE=stdio exec 'agent-memory-mcp'"]`) {
+	if !strings.Contains(snippet, "args = ["+strconv.Quote(expected.args[0])+", "+strconv.Quote(expected.args[1])+"]") {
 		t.Fatalf("snippet = %q, want launcher args", snippet)
 	}
 }

@@ -11,7 +11,7 @@ import (
 	"go.uber.org/zap"
 )
 
-// T173: the lock is an flock on its own open file, so a second open blocks
+// T173: each lock uses its own open file, so a second open blocks
 // even inside one process — the same exclusion two hook processes get.
 func TestLockSessionCaptureExcludesSecondHolder(t *testing.T) {
 	dbPath := filepath.Join(t.TempDir(), "bank", "memories.db")

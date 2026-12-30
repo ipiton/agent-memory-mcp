@@ -4,6 +4,8 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -15,6 +17,8 @@ func runSetupOn(t *testing.T, settings string, args ...string) map[string]any {
 	t.Helper()
 	home := t.TempDir()
 	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
 	path := filepath.Join(home, ".claude", "settings.json")
 	if settings != "" {
 		if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -54,10 +58,24 @@ func eventCommands(settings map[string]any, event string) []string {
 
 func TestSetupWritesHooksClaudeCodeRuns(t *testing.T) {
 	settings := runSetupOn(t, "")
+	bin, err := filepath.Abs(setupTestBinary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if runtime.GOOS == "windows" {
+		want := map[string][]any{"SessionStart": {"context-inject", "--compile-after"}, "SessionEnd": {"auto-capture", "--compile-after", "--hook-event"}, "PreCompact": {"checkpoint", "--hook-event"}}
+		for event, args := range want {
+			entry := settings["hooks"].(map[string]any)[event].([]any)[0].(map[string]any)["hooks"].([]any)[0].(map[string]any)
+			if entry["command"] != bin+".exe" || !reflect.DeepEqual(entry["args"], args) {
+				t.Fatalf("%s = %v", event, entry)
+			}
+		}
+		return
+	}
 	want := map[string]string{
-		"SessionStart": "'" + setupTestBinary + "' context-inject; '" + setupTestBinary + "' compile --detach",
-		"SessionEnd":   "'" + setupTestBinary + "' auto-capture --hook-event; '" + setupTestBinary + "' compile --detach",
-		"PreCompact":   "'" + setupTestBinary + "' checkpoint --hook-event",
+		"SessionStart": "'" + bin + "' context-inject; '" + bin + "' compile --detach",
+		"SessionEnd":   "'" + bin + "' auto-capture --hook-event; '" + bin + "' compile --detach",
+		"PreCompact":   "'" + bin + "' checkpoint --hook-event",
 	}
 	for event, command := range want {
 		got := eventCommands(settings, event)
@@ -84,8 +102,12 @@ func TestSetupReplacesFlatHooksAndKeepsForeignOnes(t *testing.T) {
 	if settings["model"] != "keep-me" {
 		t.Errorf("other settings lost: %v", settings)
 	}
+	bin, err := filepath.Abs(setupTestBinary)
+	if err != nil {
+		t.Fatal(err)
+	}
 	end := eventCommands(settings, "SessionEnd")
-	if len(end) != 2 || end[0] != "python3 /foreign.py" || !strings.Contains(end[1], setupTestBinary) {
+	if len(end) != 2 || end[0] != "python3 /foreign.py" || !strings.Contains(end[1], bin) {
 		t.Errorf("SessionEnd = %q", end)
 	}
 	if got := eventCommands(settings, "Stop"); len(got) != 1 || got[0] != "/foreign-stop" {
@@ -101,6 +123,37 @@ func TestSetupReplacesFlatHooksAndKeepsForeignOnes(t *testing.T) {
 }
 
 func TestSetupLeavesWorkingHooksAlone(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		hooks, err := buildHooksConfig(setupTestBinary)
+		if err != nil {
+			t.Fatal(err)
+		}
+		hooks["SessionStart"][0].Hooks[0].Args = []string{"context-inject", "--limit", "3"}
+		data, err := json.Marshal(map[string]any{"hooks": hooks})
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, force := range []bool{false, true} {
+			args := []string{}
+			if force {
+				args = append(args, "--force")
+			}
+			settings := runSetupOn(t, string(data), args...)
+			entries := settings["hooks"].(map[string]any)["SessionStart"].([]any)
+			if len(entries) != 1 {
+				t.Fatal("duplicate hook")
+			}
+			got := entries[0].(map[string]any)["hooks"].([]any)[0].(map[string]any)["args"]
+			want := []any{"context-inject", "--limit", "3"}
+			if force {
+				want = []any{"context-inject", "--compile-after"}
+			}
+			if !reflect.DeepEqual(got, want) {
+				t.Fatalf("force %v: got %v", force, got)
+			}
+		}
+		return
+	}
 	custom := "'" + setupTestBinary + "' context-inject --limit 3"
 	settingsJSON := `{"hooks": {
 		"SessionStart": [{"hooks": [{"type": "command", "command": "` + custom + `"}]}],
@@ -169,6 +222,13 @@ func TestIsOurHookCommand(t *testing.T) {
 			wantCurrent: true,
 		},
 		{
+			name:        "apostrophe in a quoted binary path",
+			cmd:         shellQuote("/opt/O'Brien & Co/agent-memory-mcp") + " context-inject",
+			current:     "/opt/O'Brien & Co/agent-memory-mcp",
+			wantOurs:    true,
+			wantCurrent: true,
+		},
+		{
 			name:        "bare binary name",
 			cmd:         "agent-memory-mcp hook session-end",
 			current:     "agent-memory-mcp",
@@ -185,5 +245,43 @@ func TestIsOurHookCommand(t *testing.T) {
 					tc.cmd, tc.current, ours, current, tc.wantOurs, tc.wantCurrent)
 			}
 		})
+	}
+}
+
+func TestSetupPreservesSettingsSymlink(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("USERPROFILE", home)
+	t.Setenv("CLAUDE_CONFIG_DIR", "")
+	link := filepath.Join(home, ".claude", "settings.json")
+	target := filepath.Join(home, "managed.json")
+	writeFixture(t, target, `{"model":"kept"}`)
+	if err := os.MkdirAll(filepath.Dir(link), 0700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(filepath.Join("..", "managed.json"), link); err != nil {
+		if runtime.GOOS == "windows" {
+			t.Skipf("symlinks unavailable: %v", err)
+		}
+		t.Fatal(err)
+	}
+	if err := runSetup([]string{"--command", setupTestBinary}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Readlink(link); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := readJSONFile(target)
+	if err != nil || doc["model"] != "kept" || doc["hooks"] == nil {
+		t.Fatalf("target not updated: %v, %v", doc, err)
+	}
+}
+
+func TestCompileAfterRejectsNonHookFlags(t *testing.T) {
+	for _, flag := range []string{"--dry-run", "--help", "--invalid"} {
+		err := runWithOptionalCompile(func([]string) error { t.Fatal("unexpected action"); return nil }, []string{"--compile-after", flag}, "--hook-event")
+		if err == nil {
+			t.Fatalf("accepted %s", flag)
+		}
 	}
 }

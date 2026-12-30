@@ -3,6 +3,7 @@ package paths
 import (
 	"os"
 	"path/filepath"
+	"runtime"
 	"testing"
 
 	"github.com/ipiton/agent-memory-mcp/internal/config"
@@ -38,6 +39,22 @@ func TestDefaultAllowlistUsesRoot(t *testing.T) {
 	// Absolute path should be blocked
 	if _, err := guard.Resolve("/etc/passwd"); err == nil {
 		t.Fatal("expected absolute path to be blocked")
+	}
+}
+
+func TestNonLocalPaths(t *testing.T) {
+	paths := []string{"/outside", t.TempDir()}
+	if runtime.GOOS == "windows" {
+		paths = append(paths, "C:/outside", "C:relative", "\\rooted", "//host/share/file")
+	}
+	guard, err := NewGuard(config.Config{RootPath: t.TempDir()})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, path := range paths {
+		if _, err := guard.Resolve(path); err == nil {
+			t.Errorf("accepted %q", path)
+		}
 	}
 }
 

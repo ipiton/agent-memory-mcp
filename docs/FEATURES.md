@@ -49,7 +49,7 @@ This makes it a better fit when the agent needs to answer questions like:
 - **Ready MCP client configs**: generate copy-paste snippets for Claude Desktop, Cursor, and Codex
 - **Safer indexing defaults**: built-in directory excludes, optional per-path exclude globs, and secret redaction before documents are indexed
 - **Source-aware retrieval**: docs, ADRs, RFCs, changelogs, runbooks, postmortems, CI configs, Helm, Terraform, and K8s files are classified and surfaced with source metadata. Application code is deliberately not indexed — use grep/LSP for it; the boundary and its reasoning are in [CONFIGURATION.md](CONFIGURATION.md#what-the-corpus-deliberately-leaves-out), and `MCP_INDEX_DIRS` only picks where to look within these types
-- **Hybrid ranking for search**: semantic similarity is now combined with keyword matches, recency, and source-aware weighting instead of cosine similarity alone
+- **Hybrid ranking for search**: semantic similarity is now combined with keyword matches and source-aware weighting instead of cosine similarity alone
 - **Trust-aware retrieval**: memory and document results now expose `source_type`, `confidence`, `freshness`, `owner`, and `last_verified_at`, and ranking uses trust/freshness instead of similarity alone
 - **Explainable retrieval**: opt-in debug output shows filters, score components, and applied boosts for every result
 - **DevOps-first tools**: store decisions, incidents, runbooks, and postmortems with domain-specific MCP tools instead of generic memory calls

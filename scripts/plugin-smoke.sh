@@ -137,6 +137,13 @@ set -e
 [ "$STATUS" -ne 0 ] || { echo "FAIL: started offline" >&2; exit 1; }
 check "no network on the first run gives a clear error" "$OUT" "Check the network"
 
+set +e
+OUT="$(RELEASE_BASE="http://127.0.0.1:$PORT/missing" plugin_env "$PLUGIN/scripts/launch.sh" serve 2>&1 </dev/null)"
+STATUS=$?
+set -e
+[ "$STATUS" -ne 0 ] || { echo "FAIL: started with a missing archive" >&2; exit 1; }
+check "a missing archive gives a clear error" "$OUT" "could not download"
+
 GOOD_SUMS="$(cat "$PLUGIN/checksums.txt")"
 printf '%064d  agent-memory-mcp-%s-%s-%s.tar.gz\n' 0 "$VERSION" "$OS" "$ARCH" >"$PLUGIN/checksums.txt"
 set +e

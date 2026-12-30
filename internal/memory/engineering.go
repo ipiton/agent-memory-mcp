@@ -364,9 +364,8 @@ func isReviewQueueCached(m *cachedMemory) bool {
 // completionPrefixes are the colon-delimited "<phase> complete:" title prefixes
 // that mark a session-terminal completion record written by /finalize-style
 // flows (these paths carry no reliable record_kind, so classification is by
-// title prefix). Single source of truth for the T71 idempotent writer, the T72
-// contradiction-suppression guard, and T82/T83 lifecycle pairing — extend here
-// and every consumer follows. Numbered slice variants ("Task S2 complete:") are
+// title prefix). Single source of truth for the T71 idempotent writer — extend
+// here and every consumer follows. Numbered slice variants ("Task S2 complete:") are
 // matched by taskSliceCompleteRE, not this list. "Session close" is terminal too
 // but has no colon-delimited subject, so it is handled separately.
 var completionPrefixes = []string{
@@ -384,8 +383,7 @@ var taskSliceCompleteRE = regexp.MustCompile(`^Task S\d+ complete:`)
 // CompletionSubject returns the subject text following a terminal-completion
 // title prefix and true, or "", false when title is not a completion record.
 // "Session close" is intentionally not a completion prefix here — it carries no
-// colon-delimited subject. Shared so the T72/T82/T83 guards match same-slug
-// completion pairs off one prefix list.
+// colon-delimited subject.
 func CompletionSubject(title string) (string, bool) {
 	t := strings.TrimSpace(title)
 	for _, p := range completionPrefixes {
@@ -404,10 +402,8 @@ func CompletionSubject(title string) (string, bool) {
 // /finalize completion record ("Task complete:", "Implementation complete:",
 // "Epic complete:", "Deploy complete:", "Research complete:", "Task S<N>
 // complete:") recognised by title prefix. Session checkpoints are intra-session
-// ticks and are explicitly excluded. Shared by the T71 session-close idempotent
-// writer and the T72/T83 steward contradiction-suppression guard (a completion
-// record ↔ another completion / "Session close" of one task is dual-write, not a
-// contradiction).
+// ticks and are explicitly excluded. Used by the T71 session-close idempotent
+// writer.
 func IsTerminalRecord(m *Memory) bool {
 	if m == nil {
 		return false

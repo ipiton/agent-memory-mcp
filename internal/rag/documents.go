@@ -9,6 +9,7 @@ import (
 	pathpkg "path"
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/ipiton/agent-memory-mcp/internal/paths"
@@ -19,7 +20,25 @@ import (
 type documentService struct {
 	config docServiceConfig
 	logger *zap.Logger
+
+	seenMu sync.Mutex
+	seen   map[string]seenFile // by absolute path; replaced whole by each scan
 }
+
+// seenFile is what the last scan learned about a file (T199). It lives only in
+// memory: a restart or a config reload starts with a full scan, so new redaction
+// or chunking rules still reach every file.
+type seenFile struct {
+	modTime time.Time
+	size    int64
+	hash    string
+	path    string
+	chunks  int
+}
+
+// seenSettleTime keeps a just-written file out of the cache: on a filesystem
+// with coarse timestamps a second write can leave mtime and size unchanged.
+const seenSettleTime = 2 * time.Second
 
 // defaultIndexExcludeDirs uses the shared exclude list from paths package.
 var defaultIndexExcludeDirs = paths.DefaultExcludeDirs
@@ -37,8 +56,11 @@ func newDocumentService(cfg docServiceConfig, logger *zap.Logger) *documentServi
 }
 
 type documentScan struct {
-	repoRoot         string
+	repoRoot string
+	// documents holds the chunks of new and changed files and one placeholder
+	// (unreadSource set) per unchanged file. total counts chunks of both.
 	documents        []document
+	total            int
 	unavailablePaths []string
 }
 
@@ -62,7 +84,51 @@ func (ds *documentService) collectDocuments() documentScan {
 	}
 	// A file that yields no documents is invisible otherwise, and a silently
 	// empty index reads exactly like a correctly empty one.
-	var considered, empty int
+	var considered, empty, unchanged, total int
+
+	ds.seenMu.Lock()
+	previous := ds.seen
+	ds.seenMu.Unlock()
+	seen := make(map[string]seenFile, len(previous))
+	collect := func(path string) error {
+		considered++
+		// Stat before the read: a write in between leaves an old mtime in the
+		// cache, and the next scan reads the file again.
+		info, err := os.Stat(path)
+		if err != nil {
+			return err
+		}
+		if known, ok := previous[path]; ok && known.size == info.Size() && known.modTime.Equal(info.ModTime()) {
+			seen[path] = known
+			unchanged++
+			total += known.chunks
+			if known.chunks == 0 {
+				empty++
+				return nil
+			}
+			scan.documents = append(scan.documents, document{
+				Path: known.path, FileHash: known.hash, LastModified: known.modTime, unreadSource: path,
+			})
+			return nil
+		}
+		docs, err := ds.processFile(path, info.ModTime())
+		if err != nil {
+			return err
+		}
+		if len(docs) == 0 {
+			empty++
+		}
+		if time.Since(info.ModTime()) > seenSettleTime {
+			entry := seenFile{modTime: info.ModTime(), size: info.Size(), chunks: len(docs)}
+			if len(docs) > 0 {
+				entry.hash, entry.path = docs[0].FileHash, docs[0].Path
+			}
+			seen[path] = entry
+		}
+		total += len(docs)
+		scan.documents = append(scan.documents, docs...)
+		return nil
+	}
 
 	for _, dir := range ds.config.IndexDirs {
 		fullPath := dir
@@ -81,16 +147,9 @@ func (ds *documentService) collectDocuments() documentScan {
 				continue
 			}
 			if ds.supportedSourceType(fullPath) != "" {
-				considered++
-				docs, err := ds.processFile(fullPath)
-				if err != nil {
+				if err := collect(fullPath); err != nil {
 					unavailable(fullPath, err)
-					continue
 				}
-				if len(docs) == 0 {
-					empty++
-				}
-				scan.documents = append(scan.documents, docs...)
 			}
 			continue
 		}
@@ -110,16 +169,9 @@ func (ds *documentService) collectDocuments() documentScan {
 				return nil
 			}
 			if !d.IsDir() && ds.supportedSourceType(path) != "" {
-				considered++
-				docs, err := ds.processFile(path)
-				if err != nil {
+				if err := collect(path); err != nil {
 					unavailable(path, err)
-					return nil
 				}
-				if len(docs) == 0 {
-					empty++
-				}
-				scan.documents = append(scan.documents, docs...)
 			}
 			return nil
 		})
@@ -128,16 +180,64 @@ func (ds *documentService) collectDocuments() documentScan {
 		}
 	}
 
+	ds.seenMu.Lock()
+	ds.seen = seen
+	ds.seenMu.Unlock()
+	scan.total = total
+
 	ds.logger.Info("Collected documents",
 		zap.Strings("index_dirs", ds.config.IndexDirs),
 		zap.Int("files_considered", considered),
 		zap.Int("files_without_documents", empty),
-		zap.Int("documents", len(scan.documents)))
+		zap.Int("files_unchanged", unchanged),
+		zap.Int("documents", total))
 
 	return scan
 }
 
-func (ds *documentService) processFile(path string) ([]document, error) {
+// readUnread replaces the placeholders of unchanged files with their chunks.
+func (ds *documentService) readUnread(docs []document) ([]document, error) {
+	loaded := make([]document, 0, len(docs))
+	for _, doc := range docs {
+		if doc.unreadSource == "" {
+			loaded = append(loaded, doc)
+			continue
+		}
+		info, err := os.Stat(doc.unreadSource)
+		if err != nil {
+			return nil, fmt.Errorf("source changed during indexing; retry: %w", err)
+		}
+		chunks, err := ds.processFile(doc.unreadSource, info.ModTime())
+		if err != nil {
+			return nil, fmt.Errorf("source changed during indexing; retry: %w", err)
+		}
+		loaded = append(loaded, chunks...)
+	}
+	return loaded, nil
+}
+
+// probeText returns the text of the first chunk that can be read, for detecting
+// the embedding model. An unchanged file can have become unreadable since it was
+// cached, and one such file must not stop the whole run.
+func (ds *documentService) probeText(docs []document) (string, error) {
+	var firstErr error
+	for i := range docs {
+		chunks, err := ds.readUnread(docs[i : i+1])
+		if err != nil {
+			ds.logger.Warn("Unchanged file can no longer be read", zap.String("path", docs[i].Path), zap.Error(err))
+			if firstErr == nil {
+				firstErr = err
+			}
+			continue
+		}
+		if len(chunks) > 0 {
+			return chunks[0].Content, nil
+		}
+	}
+	return "", firstErr
+}
+
+func (ds *documentService) processFile(path string, modTime time.Time) ([]document, error) {
 	content, err := os.ReadFile(path)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read file: %w", err)
@@ -168,7 +268,6 @@ func (ds *documentService) processFile(path string) ([]document, error) {
 	}
 
 	fileHash := calculateFileHash(cleanContent)
-	modTime := ds.getFileModTime(path)
 
 	// Markdown documents are chunked along header boundaries with a
 	// breadcrumb prefix per chunk (T49 slice 1). All other source types
@@ -361,14 +460,6 @@ func (ds *documentService) removeFrontmatter(content string) string {
 // rune-boundary defect lived in both and would have had to be fixed in both.
 func (ds *documentService) splitIntoChunks(content string) []string {
 	return splitTextByBudget(content, ds.config.ChunkSize, ds.config.ChunkOverlap)
-}
-
-func (ds *documentService) getFileModTime(path string) time.Time {
-	info, err := os.Stat(path)
-	if err != nil {
-		return time.Now()
-	}
-	return info.ModTime()
 }
 
 func redactSensitiveContent(content string) string {

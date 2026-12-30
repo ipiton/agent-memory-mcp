@@ -8,6 +8,8 @@ import (
 	"net"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"syscall"
@@ -51,6 +53,17 @@ func run(argv []string) error {
 	args := argv[1:]
 
 	switch cmd {
+	case "serve-stdio":
+		if len(args) != 1 || !filepath.IsAbs(args[0]) {
+			return errors.New("serve-stdio requires one absolute project directory")
+		}
+		if err := os.Chdir(args[0]); err != nil {
+			return err
+		}
+		if err := os.Setenv("MCP_HTTP_MODE", "stdio"); err != nil {
+			return err
+		}
+		return runServe([]string{"--root", args[0]})
 	case "serve":
 		return runServe(args)
 	case "store":
@@ -90,9 +103,9 @@ func run(argv []string) error {
 	case "hooks-config":
 		return runHooksConfig(args)
 	case "context-inject":
-		return runContextInject(args)
+		return runWithOptionalCompile(runContextInject, args)
 	case "auto-capture":
-		return runAutoCapture(args)
+		return runWithOptionalCompile(runAutoCapture, args, "--hook-event")
 	case "checkpoint":
 		return runCheckpoint(args)
 	case "compile":
@@ -115,6 +128,20 @@ func run(argv []string) error {
 		printUsage()
 		return fmt.Errorf("unknown command: %s", cmd)
 	}
+}
+
+func runWithOptionalCompile(action func([]string) error, args []string, hookArgs ...string) error {
+	if len(args) == 0 || args[0] != "--compile-after" {
+		return action(args)
+	}
+	// Restrict compilation to the generated hook commands, never previews or help.
+	if !slices.Equal(args[1:], hookArgs) {
+		return errors.New("--compile-after only supports the generated hook arguments")
+	}
+	if err := action(args[1:]); err != nil {
+		return err
+	}
+	return runCompile([]string{"--detach"})
 }
 
 func runServe(args []string) error {
@@ -252,6 +279,7 @@ Global flags (accepted by every command):
 
 Commands:
   serve     Start MCP server (stdio/http) — default when no command given
+  serve-stdio <dir>  Start stdio in an absolute project directory
   store     Store a memory
   recall    Semantic search in memories
   list      List memories with filters
