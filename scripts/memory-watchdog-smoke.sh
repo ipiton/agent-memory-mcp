@@ -48,7 +48,7 @@ cat >"$CONFIG" <<'EOF'
 com.llamacpp.embeddinggemma     embedder  http://127.0.0.1:8090/health
 sh.brew.agent-memory-mcp        http      http://127.0.0.1:18080/health
 com.ipiton.moving-memory-http   http      http://127.0.0.1:18081/health
-com.ipiton.playkot-memory-http  http      http://127.0.0.1:18082/health
+com.ipiton.sandbox-memory-http  http      http://127.0.0.1:18082/health
 com.llamacpp.logcap             job
 EOF
 
@@ -57,7 +57,7 @@ FAILED=0
 
 reset() {
 	rm -rf "$STATE_DIR" "$FAKE/down"/* "$FAKE/notifications" "$FAKE/wake"
-	for label in com.llamacpp.embeddinggemma sh.brew.agent-memory-mcp com.ipiton.moving-memory-http com.ipiton.playkot-memory-http; do
+	for label in com.llamacpp.embeddinggemma sh.brew.agent-memory-mcp com.ipiton.moving-memory-http com.ipiton.sandbox-memory-http; do
 		echo "1 (never exited)" >"$FAKE/svc/$label"
 	done
 	echo "4 0" >"$FAKE/svc/com.llamacpp.logcap"
@@ -136,7 +136,7 @@ pass
 pass
 expect "health: two failures again" 0
 pass
-expect "health: third failure in a row" 1 "com.ipiton.playkot-memory-http does not answer"
+expect "health: third failure in a row" 1 "com.ipiton.sandbox-memory-http does not answer"
 pass
 expect "health: fourth failure, no repeat" 1
 rm "$FAKE/down/18082"
@@ -179,10 +179,10 @@ expect "stale state across sleep: silence" 0
 
 # 8. A watched label that launchd does not know: one alert.
 reset
-rm "$FAKE/svc/com.ipiton.playkot-memory-http"
+rm "$FAKE/svc/com.ipiton.sandbox-memory-http"
 pass
 pass
-expect "not loaded: one alert" 1 "com.ipiton.playkot-memory-http is not loaded"
+expect "not loaded: one alert" 1 "com.ipiton.sandbox-memory-http is not loaded"
 
 # 9. A periodic job failing: one alert.
 reset
